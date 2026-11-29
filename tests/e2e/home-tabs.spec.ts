@@ -75,3 +75,30 @@ test("free reading does not bypass the posting login requirement", async ({ page
   await card.getByRole("link", { name: "投稿する", exact: false }).click();
   await expect(page.getByRole("heading", { name: "投稿にはログインが必要です", exact: true })).toBeVisible();
 });
+
+test("Japanese composition keeps search unchanged until the IME commits", async ({ page, context }) => {
+  await page.goto("/?region=sapporo");
+  const input = page.getByRole("searchbox");
+  const list = page.getByRole("region", { name: "スキー場一覧", exact: true });
+  await expect(list.getByRole("article")).toHaveCount(14);
+  await input.click();
+
+  // Chromium's editing protocol delivers real composition/input events to React.
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "きろ", selectionStart: 2, selectionEnd: 2 });
+  await expect(input).toHaveValue("きろ");
+  await expect(input).toBeFocused();
+  await expect(page).not.toHaveURL(/[?&]search=/);
+  await expect(list.getByRole("article")).toHaveCount(14);
+
+  await cdp.send("Input.insertText", { text: "キロロ" });
+  await expect(input).toHaveValue("キロロ");
+  await expect(input).toBeFocused();
+  await expect(page).toHaveURL(/[?&]search=/);
+  await expect(list.getByRole("article")).toHaveCount(1);
+  await expect(list.getByRole("article", { name: "キロロスノーワールド", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "検索をクリア", exact: true }).click();
+  await expect(input).toHaveValue("");
+  await expect(list.getByRole("article")).toHaveCount(14);
+});
