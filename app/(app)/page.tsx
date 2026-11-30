@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { PrototypeNotice } from "@/components/prototype-notice";
 import { PageShell } from "@/components/ui";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useContentSafetyRevision } from "@/lib/use-content-safety";
@@ -36,6 +36,14 @@ function Home() {
   ) ?? [], [master.data, selectedRegion?.code, allRegions]);
   const tab = searchParams.get("tab") === "live" ? "live" : "morning";
   const search = searchParams.get("search") ?? "";
+  const searchInput = useRef<HTMLInputElement>(null);
+  const composingSearch = useRef(false);
+
+  useEffect(() => {
+    // Keep URL-driven changes (such as clearing search) in sync outside composition.
+    const input = searchInput.current;
+    if (!composingSearch.current && input && input.value !== search) input.value = search;
+  }, [search]);
   const sortOrder: ResortSort = searchParams.get("sort") === "latest" ? "latest" : "kana";
   function updateListState(changes: Record<string, string>) {
     // Read the current URL synchronously so rapid filter changes cannot overwrite each other.
@@ -46,6 +54,11 @@ function Home() {
     }
     window.history.replaceState(null, "", `/?${params.toString()}`);
   }
+  function commitSearch(value: string) {
+    const current = new URLSearchParams(window.location.search).get("search") ?? "";
+    if (value !== current) updateListState({ search: value });
+  }
+
   const returnTo = `/?${new URLSearchParams({
     region: regionCode,
     tab,
@@ -156,7 +169,16 @@ function Home() {
             <div className="flex items-center gap-2">
               <div className="relative min-w-0 flex-1">
                 <svg aria-hidden="true" className="pointer-events-none absolute top-4 left-3 size-4 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="6" /><path d="m15 15 5 5" /></svg>
-                <input id="resort-search" type="search" value={search} onChange={(event) => updateListState({ search: event.target.value })} className="ui-input pl-10" placeholder="スキー場名・読み仮名" maxLength={200} />
+                <input id="resort-search" type="search" ref={searchInput} defaultValue={search}
+                  onCompositionStart={() => { composingSearch.current = true; }}
+                  onCompositionEnd={(event) => {
+                    composingSearch.current = false;
+                    commitSearch(event.currentTarget.value);
+                  }}
+                  onChange={(event) => {
+                    if (composingSearch.current || (event.nativeEvent as InputEvent).isComposing) return;
+                    commitSearch(event.currentTarget.value);
+                  }} className="ui-input pl-10" placeholder="スキー場名・読み仮名" maxLength={200} />
               </div>
               {search && <button type="button" className="ui-secondary text-xs" onClick={() => updateListState({ search: "" })}>検索をクリア</button>}
             </div>

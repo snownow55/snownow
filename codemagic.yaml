@@ -8,6 +8,8 @@ workflows:
     environment:
       groups:
         - snowviking-ios
+      vars:
+        APP_STORE_APPLE_ID: "6838755262"
       node: 22
       xcode: latest
       ios_signing:
@@ -24,10 +26,20 @@ workflows:
           npm ci --prefix mobile
       - name: Build bundled client and prepare iOS project
         script: cd mobile && npm run ios:prepare
-      - name: Set unique build number
+      - name: Set build number from App Store Connect history
         script: |
+          set -eu
+          latest_build=$(app-store-connect get-latest-build-number "$APP_STORE_APPLE_ID" --platform IOS --all-versions)
+          case "$latest_build" in
+            ''|*[!0-9]*) echo "App Store Connect did not return an integer build number." >&2; exit 1 ;;
+          esac
+          if [ "$latest_build" -lt 4 ]; then
+            echo "App Store Connect history is missing the previously uploaded iOS build 4." >&2
+            exit 1
+          fi
+          next_build=$((latest_build + 1))
           cd "$CM_BUILD_DIR/mobile/ios/App"
-          agvtool new-version -all "$((BUILD_NUMBER + 1))"
+          agvtool new-version -all "$next_build"
       - name: Apply signing profiles
         script: |
           xcode-project use-profiles
