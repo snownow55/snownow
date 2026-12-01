@@ -135,6 +135,76 @@ function sapporoKokusai(body: unknown, fetched: Date) {
   };
 }
 
+function kurodake(body: unknown, fetched: Date) {
+  if (typeof body !== "string") throw new Error("Expected HTML");
+  const today = japanDate(fetched);
+  const missing = { status: "missing", observation_date: today };
+  // Ignore scripts, comments and notices outside the official operations block.
+  const clean = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi, "");
+  const blocks = [...clean.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2\s*>/gi)];
+  const headers = blocks.filter(match => lines(match[1]).join("") === "本日の運行状況");
+  if (headers.length !== 1) return missing;
+  const header = headers[0];
+  const start = header.index + header[0].length;
+  const end = blocks.find(match => match.index > header.index)?.index;
+  const block = clean.slice(start, end);
+  const parts = block.split(/<h3\b[^>]*>([\s\S]*?)<\/h3\s*>/i);
+  function section(title: string) {
+    const matches = parts.flatMap((part, index) => index % 2 === 1 && lines(part).join("") === title ? [parts[index + 1]] : []);
+    return matches.length === 1 ? matches[0] : "";
+  }
+  function unique(rows: string[], pattern: RegExp) {
+    const matches = rows.filter(row => pattern.test(row));
+    return matches.length === 1 ? matches[0] : "";
+  }
+  function at(stamp: string, day: string) {
+    const date = dateOn(day);
+    const time = date && dateAndTime(stamp, date, true);
+    if (!date || !time || !Number.isFinite(Date.parse(time)) || japanDate(new Date(time)) !== date || new Date(time) > fetched) return null;
+    return { date, time };
+  }
+
+  const op = lines(parts[0]);
+  const update = at(unique(op, /^\d{1,2}:\d{2}\s*更新$/), unique(op, /^\d{4}年\d{1,2}月\d{1,2}日(?:\([^)]*\))?$/));
+  const weather = lines(section("天気情報"));
+  const temperatures = weather.flatMap((row, i) => /^(?:温度|気温)(?:\s*[:：]|\s*[+−-]?\d|$)/.test(row)
+    ? [row.replace(labels.temperature, "") || weather[i + 1] || ""] : []);
+  const temperatureValue = temperatures.length === 1 ? temperatures[0] : "";
+  const temp = /°C$/i.test(temperatureValue) ? measure(temperatureValue, "C") : null;
+
+  // Snow measurements and their observation time must come from the same seasonal notice.
+  // The .note sibling is a free-form operating bulletin, not part of the seasonal section.
+  const seasonal = section("季節情報").split(/<div\b[^>]*\bclass\s*=\s*["'][^"']*\bnote\b/i, 1)[0];
+  const notice = /<p\b[^>]*\bclass\s*=\s*["'][^"']*\btxt\b[^"']*["'][^>]*>([\s\S]*?)<\/p\s*>/gi;
+  const notices = [...seasonal.matchAll(notice)];
+  const snow = notices.length === 1 ? lines(notices[0][1]) : [];
+  const stamp = unique(snow, /^\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}(?:時(?:\d{1,2}分)?|:\d{2})\s*現在$/);
+  const observed = at(stamp, stamp);
+  const field = (label: RegExp) => unique(snow, label).replace(label, "");
+  const depth = measure(field(labels.snow_depth), "cm");
+  const fresh = measure(field(labels.new_snow), "cm");
+  const last24 = measure(field(labels.snowfall_24h), "cm");
+  const undefinedPeriod = measure(field(/^降雪量?\s*[:：]\s*/), "cm");
+  const quality = field(labels.snow_quality);
+  const snowQuality = !quality || /^(?:[-−—–]+|未発表|未取得|不明|なし)$/.test(quality) ? null : quality;
+  const hasSnow = observed && (depth || fresh || last24 || undefinedPeriod || snowQuality);
+  const hasWeather = update && temp;
+  if (observed && hasSnow && (!update || !hasWeather || observed.date >= update.date)) {
+    // One stored observation cannot represent a different weather bulletin's timestamp.
+    const sameTimestamp = hasWeather && update?.time === observed.time;
+    return {
+      status: "success", observation_date: observed.date, observed_at: observed.time,
+      published_at: sameTimestamp ? update?.time : null, temperature: sameTimestamp ? temp : null,
+      snow_depth: depth, snow_quality: snowQuality, new_snow: fresh ?? (last24 ? null : undefinedPeriod),
+      snowfall_24h: last24, snowfall_period: !fresh && !last24 && undefinedPeriod ? "降雪量（期間未発表）" : null,
+    };
+  }
+  if (update && hasWeather) return {
+    status: "success", observation_date: update.date, published_at: update.time, temperature: temp,
+  };
+  return missing;
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
@@ -208,7 +278,7 @@ const horotachi = "https://www.horotachi-horokanai.com/blog-feed.xml";
 const { snowfall_24h, new_snow, snow_depth, temperature, snow_quality } = labels;
 const four = { snowfall_24h, snow_depth, temperature, snow_quality };
 const adapters = new Map<string, Adapter>([
-  ["kurodake-html", html("大雪山黒岳スキー場", "https://rinyu.co.jp/kurodake/index.html", /^本日の運行(?:状況|情報)/, { temperature })],
+  ["kurodake-html", { resortName: "大雪山黒岳スキー場", url: "https://www.rinyu.co.jp/kurodake/", format: "html", parse: kurodake }],
   ["teine-html", html("サッポロテイネ", "https://sapporo-teine.com/snow/gelande-report", /^ゲレンデレポート/, four)],
   ["kiroro-html", html("キロロ", "https://www.kiroro.co.jp/ja/dashboard/", /^(?:ゲレンデ情報|ゲレンデコンディション|Snow Report)/i, four)],
   ["onze-html", html("オーンズ", "https://onze.jp/", /^(?:本日の)?営業情報/, { snow_depth, temperature, snow_quality })],
