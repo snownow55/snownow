@@ -1,0 +1,73 @@
+name: Check official development database (read only)
+on:
+  push:
+    branches: [feat/kurodake-official-conditions]
+    paths: [.github/workflows/check-official-development-readonly.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'snownow55/snownow' && github.ref == 'refs/heads/feat/kurodake-official-conditions'
+    environment: official-development
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify development project and read its source configuration
+        env:
+          OFFICIAL_SUPABASE_URL: ${{ vars.OFFICIAL_SUPABASE_URL }}
+          OFFICIAL_SUPABASE_SERVICE_KEY: ${{ secrets.OFFICIAL_SUPABASE_SERVICE_KEY }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          const development = "https://viidjrhaoxcvunbfdbni.supabase.co";
+          const expectedUrl = "https://www.rinyu.co.jp/kurodake/";
+          const key = process.env.OFFICIAL_SUPABASE_SERVICE_KEY?.trim();
+          if (![development, development + "/"].includes(process.env.OFFICIAL_SUPABASE_URL) || !key?.startsWith("sb_secret_")) {
+            console.error("Development project URL or server key configuration mismatch.");
+            process.exit(1);
+          }
+          async function request(path, { method = "GET", body, profile } = {}) {
+            const response = await fetch(development + "/rest/v1/" + path, {
+              method, body, redirect: "error", signal: AbortSignal.timeout(8000),
+              headers: { apikey: key, ...(body ? { "Content-Type": "application/json" } : {}),
+                ...(profile ? { "Accept-Profile": profile } : {}) },
+            });
+            return response.ok ? { ok: true, data: await response.json() } : { ok: false, status: response.status };
+          }
+          try {
+            const master = await request("resorts?select=id,is_active&id=eq.25&name=eq." + encodeURIComponent("大雪山黒岳スキー場"));
+            if (!master.ok || master.data?.length !== 1 || master.data[0].id !== 25 || master.data[0].is_active !== true)
+              throw new Error("MASTER_MISMATCH");
+            // A nonexistent ID verifies the restricted, STABLE read RPC without exposing other facilities.
+            const probe = await request("rpc/get_official_collection_source", {
+              method: "POST", body: JSON.stringify({ p_source_id: -1 }),
+            });
+            if (!probe.ok) {
+              console.error("Development read RPC not available. HTTP", probe.status);
+              process.exit(1);
+            }
+            if (probe.data !== null) throw new Error("UNEXPECTED_RPC_DATA");
+            console.log("DEVELOPMENT_SERVICE_READ_OK: viidjrhaoxcvunbfdbni; Kurodake resort_id=25");
+            // Use normal PostgREST schema selection only if the project already exposes this schema.
+            const rows = await request("official_sources?select=id,source_url,adapter_key,enabled,access_permission,publication_permission&resort_id=eq.25", {
+              profile: "snownow_private",
+            });
+            if (!rows.ok) {
+              console.log("PRIVATE_SOURCE_LIST_UNAVAILABLE: use the development SQL Editor. HTTP", rows.status);
+              process.exit(0);
+            }
+            const matches = rows.data.filter(row => row.source_url === expectedUrl && row.adapter_key === "kurodake-html"
+              && Number.isSafeInteger(row.id) && row.id > 0);
+            if (matches.length !== 1) {
+              console.log("KURODAKE_EXACT_SOURCE_MATCHES:", matches.length);
+              process.exit(0);
+            }
+            const row = matches[0];
+            console.log("OFFICIAL_APPROVED_SOURCES=" + JSON.stringify({ [row.id]: expectedUrl }));
+            console.log("KURODAKE_SOURCE_ENABLED_AND_ALLOWED:", row.enabled === true
+              && row.access_permission === "allowed" && row.publication_permission === "allowed");
+          } catch {
+            console.error("Development read-only verification failed.");
+            process.exitCode = 1;
+          }
+          NODE
