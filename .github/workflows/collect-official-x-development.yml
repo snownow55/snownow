@@ -1,0 +1,43 @@
+name: Verify official X supplement in development
+on:
+  workflow_dispatch:
+    inputs:
+      live:
+        description: Run the separately approved hosted development test
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: official-x-development
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'snownow55/snownow' &&
+      github.ref == 'refs/heads/feat/kurodake-official-conditions' &&
+      github.workflow_ref == 'snownow55/snownow/.github/workflows/collect-official-x-development.yml@refs/heads/feat/kurodake-official-conditions'
+    runs-on: ubuntu-24.04
+    environment: official-development
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Run offline mock tests
+        run: node --test tests/official-x-collector.test.ts
+      - name: Run separately approved hosted verification
+        if: inputs.live && vars.OFFICIAL_X_LIVE_APPROVED == 'true'
+        env:
+          OFFICIAL_X_LIVE_APPROVED: ${{ vars.OFFICIAL_X_LIVE_APPROVED }}
+          OFFICIAL_SUPABASE_URL: ${{ vars.OFFICIAL_SUPABASE_URL }}
+          OFFICIAL_APPROVED_SOURCES: ${{ vars.OFFICIAL_APPROVED_SOURCES }}
+          OFFICIAL_SUPABASE_SERVICE_KEY: ${{ secrets.OFFICIAL_SUPABASE_SERVICE_KEY }}
+          X_API_BEARER_TOKEN: ${{ secrets.X_API_BEARER_TOKEN }}
+        run: node scripts/collect-official-x-development.ts

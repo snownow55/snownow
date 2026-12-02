@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { loadOfficialConditions, type OfficialCondition } from "./official-conditions";
+import { loadXSnowfall } from "./official-x-snowfall";
+
 export function useOfficialConditions(enabled: boolean) {
   const [rows, setRows] = useState<OfficialCondition[]>([]);
   const [now, setNow] = useState<Date | null>(null);
@@ -13,7 +15,15 @@ export function useOfficialConditions(enabled: boolean) {
     function refresh() {
       const revision = ++request;
       setNow(new Date());
-      loadOfficialConditions(supabase).then(
+      loadOfficialConditions(supabase).then(async base => {
+        if (process.env.NEXT_PUBLIC_OFFICIAL_X_ENABLED !== "true") return base;
+        const supplements = await loadXSnowfall(supabase).catch(() => []);
+        const byResort = new Map(supplements.map(row => [row.resort_id, row]));
+        return base.map(row => {
+          const supplement = byResort.get(row.resort_id);
+          return row.new_snow_cm === null && supplement ? { ...row, x_snowfall: supplement } : row;
+        });
+      }).then(
         (data) => { if (active && revision === request) { setRows(data); setError(""); } },
         () => { if (active && revision === request) { setRows([]); setError("公式情報を取得できませんでした。"); } },
       );

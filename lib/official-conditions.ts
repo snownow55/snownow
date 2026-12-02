@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { XSnowfall } from "./official-x-snowfall";
 
 export type OfficialStatus = "success" | "missing" | "failed" | "closed" | "stale";
 export type OfficialCondition = {
@@ -8,6 +9,7 @@ export type OfficialCondition = {
   source_url: string; snowfall_period: string | null;
   new_snow_cm: number | null; snow_depth_cm: number | null; temperature_c: number | null;
   official_snow_quality: string | null;
+  x_snowfall?: XSnowfall;
 };
 
 export function japanDate(now: Date): string {
