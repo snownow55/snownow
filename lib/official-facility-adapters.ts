@@ -178,25 +178,37 @@ function kurodake(body: unknown, fetched: Date) {
   const notice = /<p\b[^>]*\bclass\s*=\s*["'][^"']*\btxt\b[^"']*["'][^>]*>([\s\S]*?)<\/p\s*>/gi;
   const notices = [...seasonal.matchAll(notice)];
   const snow = notices.length === 1 ? lines(notices[0][1]) : [];
-  const stamp = unique(snow, /^\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}(?:時(?:\d{1,2}分)?|:\d{2})\s*現在$/);
+  const observationRows = snow.filter(row => /現在$/.test(row) && dateOn(row));
+  const stamp = observationRows.length === 1 && /^\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}(?:時(?:\d{1,2}分)?|:\d{2})\s*現在$/.test(observationRows[0])
+    ? observationRows[0] : "";
   const observed = at(stamp, stamp);
+  const publicationLabel = /^(?:発表(?:日時)?|更新(?:日時)?)\s*[:：]/;
+  const publicationRows = snow.filter(row => publicationLabel.test(row)
+    || /^\d{4}(?:\/\d{1,2}\/\d{1,2}|年\d{1,2}月\d{1,2}日)\s+\d{1,2}(?::\d{2}|時(?:\d{1,2}分)?)\s*(?:更新|発表)$/.test(row));
+  const publication = publicationRows.length === 1 ? at(publicationRows[0], publicationRows[0]) : null;
+  // An explicitly dated observation still controls freshness if the page republished it later.
+  const seasonalDate = observed?.date ?? publication?.date;
+  const seasonalPublication = publication && publication.date === seasonalDate && (!observed || publication.time >= observed.time)
+    ? publication.time : null;
   const field = (label: RegExp) => unique(snow, label).replace(label, "");
   const depth = measure(field(labels.snow_depth), "cm");
   const fresh = measure(field(labels.new_snow), "cm");
+  const sinceYesterday = measure(field(/^昨日からの(?:降雪量?|新雪量?)\s*[:：]?\s*(?=[+−-]?\d+.*cm$)/i), "cm");
   const last24 = measure(field(labels.snowfall_24h), "cm");
   const undefinedPeriod = measure(field(/^降雪量?\s*[:：]\s*/), "cm");
   const quality = field(labels.snow_quality);
   const snowQuality = !quality || /^(?:[-−—–]+|未発表|未取得|不明|なし)$/.test(quality) ? null : quality;
-  const hasSnow = observed && (depth || fresh || last24 || undefinedPeriod || snowQuality);
+  const hasSnow = (observationRows.length ? observed : seasonalPublication) && (depth || sinceYesterday || fresh || last24 || undefinedPeriod || snowQuality);
   const hasWeather = update && temp;
-  if (observed && hasSnow && (!update || !hasWeather || observed.date >= update.date)) {
+  if (seasonalDate && hasSnow && (!update || !hasWeather || seasonalDate >= update.date)) {
     // One stored observation cannot represent a different weather bulletin's timestamp.
-    const sameTimestamp = hasWeather && update?.time === observed.time;
+    const sameTimestamp = !!observed && hasWeather && update?.time === observed.time;
     return {
-      status: "success", observation_date: observed.date, observed_at: observed.time,
-      published_at: sameTimestamp ? update?.time : null, temperature: sameTimestamp ? temp : null,
-      snow_depth: depth, snow_quality: snowQuality, new_snow: fresh ?? (last24 ? null : undefinedPeriod),
-      snowfall_24h: last24, snowfall_period: !fresh && !last24 && undefinedPeriod ? "降雪量（期間未発表）" : null,
+      status: "success", observation_date: seasonalDate, observed_at: observed?.time,
+      published_at: seasonalPublication, temperature: sameTimestamp ? temp : null,
+      snow_depth: depth, snow_quality: snowQuality, new_snow: sinceYesterday ?? fresh ?? (last24 ? null : undefinedPeriod),
+      snowfall_24h: last24, snowfall_period: sinceYesterday ? "昨日から"
+        : !fresh && !last24 && undefinedPeriod ? "降雪量（期間未発表）" : null,
     };
   }
   if (update && hasWeather) return {

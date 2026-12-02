@@ -160,9 +160,24 @@ test("Kurodake keeps the dated snow notice, preserves measured zero, and rejects
   const zero = (await ingest("kurodake-html", current("<BR>24時間降雪量：0cm"))).row;
   assert.deepEqual([zero.new_snow_cm, zero.snowfall_period], [0, "24時間"]);
   const same = (await ingest("kurodake-html", current("").replace("07:20更新", "09:00更新"))).row;
-  assert.deepEqual([same.snow_depth_cm, same.temperature_c, same.published_at], [160, -9, "2026-11-21T00:00:00.000Z"]);
+  assert.deepEqual([same.snow_depth_cm, same.temperature_c, same.published_at], [160, -9, null]);
   const stale = (await ingest("kurodake-html", current("").replaceAll("11月21日", "11月20日").replace("11/21", "11/20"))).row;
   assert.deepEqual([stale.status, stale.snow_depth_cm], ["stale", null]);
   const future = (await ingest("kurodake-html", current("").replaceAll("11月21日", "11月22日").replace("11/21", "11/22"))).row;
   assert.deepEqual([future.status, future.snow_depth_cm], ["missing", null]);
+});
+
+test("Kurodake reads a labeled since-yesterday snowfall and independently dated publication", async () => {
+  const page = (observation: string, snowfall: string) => kurodakePage(
+    "2026年11月21日", "07:20", observation, "発表日時：2026/11/21 09:05<BR>昨日からの降雪：" + snowfall,
+  );
+  const current = (await ingest("kurodake-html", page("2026/11/21 9時現在", "0㎝"))).row;
+  assert.deepEqual([current.new_snow_cm, current.snowfall_period, current.published_at, current.observed_at],
+    [0, "昨日から", "2026-11-21T00:05:00.000Z", "2026-11-21T00:00:00.000Z"]);
+  const old = (await ingest("kurodake-html", page("2026/11/20 9時現在", "12cm"))).row;
+  assert.deepEqual([old.temperature_c, old.new_snow_cm], [-9, null]);
+  const omitted = (await ingest("kurodake-html", page("2026/11/21 9時現在", "未発表"))).row;
+  assert.equal(omitted.new_snow_cm, null);
+  const malformed = (await ingest("kurodake-html", page("2026/11/21 99時現在", "12cm"))).row;
+  assert.equal(malformed.new_snow_cm, null);
 });
