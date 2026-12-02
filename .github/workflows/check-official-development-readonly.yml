@@ -32,35 +32,42 @@ jobs:
               headers: { apikey: key, ...(body ? { "Content-Type": "application/json" } : {}),
                 ...(profile ? { "Accept-Profile": profile } : {}) },
             });
-            return response.ok ? { ok: true, data: await response.json() } : { ok: false, status: response.status };
+            if (response.ok) return { ok: true, data: await response.json() };
+            const payload = await response.json().catch(() => null);
+            const code = typeof payload?.code === "string" && /^(?:PGRST[0-9]{3}|[0-9A-Z]{5})$/.test(payload.code)
+              ? payload.code : "unavailable";
+            return { ok: false, status: response.status, code };
           }
+          function returnFromSourceCheck() { process.exit(process.exitCode ?? 0); }
           try {
             const master = await request("resorts?select=id,is_active&id=eq.25&name=eq." + encodeURIComponent("大雪山黒岳スキー場"));
             if (!master.ok || master.data?.length !== 1 || master.data[0].id !== 25 || master.data[0].is_active !== true)
               throw new Error("MASTER_MISMATCH");
+            console.log("DEVELOPMENT_REST_AUTH_OK: viidjrhaoxcvunbfdbni; Kurodake resort_id=25");
             // A nonexistent ID verifies the restricted, STABLE read RPC without exposing other facilities.
             const probe = await request("rpc/get_official_collection_source", {
               method: "POST", body: JSON.stringify({ p_source_id: -1 }),
             });
             if (!probe.ok) {
-              console.error("Development read RPC not available. HTTP", probe.status);
-              process.exit(1);
+              console.error("Development read RPC not available. HTTP", probe.status, probe.code);
+              process.exitCode = 1;
+            } else {
+              if (probe.data !== null) throw new Error("UNEXPECTED_RPC_DATA");
+              console.log("DEVELOPMENT_SERVICE_READ_OK");
             }
-            if (probe.data !== null) throw new Error("UNEXPECTED_RPC_DATA");
-            console.log("DEVELOPMENT_SERVICE_READ_OK: viidjrhaoxcvunbfdbni; Kurodake resort_id=25");
             // Use normal PostgREST schema selection only if the project already exposes this schema.
             const rows = await request("official_sources?select=id,source_url,adapter_key,enabled,access_permission,publication_permission&resort_id=eq.25", {
               profile: "snownow_private",
             });
             if (!rows.ok) {
-              console.log("PRIVATE_SOURCE_LIST_UNAVAILABLE: use the development SQL Editor. HTTP", rows.status);
-              process.exit(0);
+              console.log("PRIVATE_SOURCE_LIST_UNAVAILABLE: use the development SQL Editor. HTTP", rows.status, rows.code);
+              returnFromSourceCheck();
             }
             const matches = rows.data.filter(row => row.source_url === expectedUrl && row.adapter_key === "kurodake-html"
               && Number.isSafeInteger(row.id) && row.id > 0);
             if (matches.length !== 1) {
               console.log("KURODAKE_EXACT_SOURCE_MATCHES:", matches.length);
-              process.exit(0);
+              returnFromSourceCheck();
             }
             const row = matches[0];
             console.log("OFFICIAL_APPROVED_SOURCES=" + JSON.stringify({ [row.id]: expectedUrl }));
