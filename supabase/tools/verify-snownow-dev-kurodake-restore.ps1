@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [string]$BackupRoot = (Join-Path $env:USERPROFILE 'SNOWVIKING-private-backups'),
-    [string]$Image
+    [string]$Image,
+    [switch]$FindSupabaseImage
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,11 +69,6 @@ try {
     $result.BackupChecksumsMatch = $true
 
     $result.Stage = 'PostgreSQLImage'
-    if (-not $Image) { $Image = $summary.image_id }
-    if ($Image -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9_./:@-]*$') { throw 'INVALID_LOCAL_IMAGE' }
-    $imageId = & $docker image inspect --format '{{.Id}}' $Image 2>$null
-    if ($LASTEXITCODE -ne 0 -or $imageId -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'LOCAL_IMAGE_NOT_FOUND' }
-
     $reference = Get-Content -LiteralPath (Join-Path $backup.FullName 'before.json') -Encoding UTF8 -Raw |
         ConvertFrom-Json
     if ($reference.current_user -cne 'postgres' -or $reference.kurodake_master_ok -ne $true -or
@@ -84,6 +80,30 @@ try {
     foreach ($ext in $extensions) {
         if ($ext -cnotmatch '^[a-zA-Z0-9_-]+$') { throw 'INVALID_EXTENSION_NAME' }
     }
+    if ($FindSupabaseImage -and -not $Image) {
+        $probe = 'set -eu; shared=$(pg_config --sharedir); for ext do test -f $shared/extension/$ext.control; done; postgres --version; pg_restore --version'
+        $images = & $docker image ls --no-trunc --format '{{.Repository}} {{.ID}}' 2>$null
+        if ($LASTEXITCODE -ne 0) { throw 'LOCAL_IMAGE_NOT_FOUND' }
+        $candidates = @($images | ForEach-Object {
+            if ($_ -cmatch '^(?:[a-zA-Z0-9.:-]+/)?supabase/postgres (sha256:[0-9a-f]{64})$') { $Matches[1] }
+        } | Select-Object -Unique)
+        $versionPattern = '\(PostgreSQL\) ' + [regex]::Escape($major) + '\.'
+        foreach ($candidate in $candidates) {
+            $versions = @(& $docker run --rm --pull=never --name $container --network=none --read-only --cap-drop=ALL `
+                --security-opt=no-new-privileges --user postgres --entrypoint sh `
+                $candidate -c $probe probe @extensions 2>$null)
+            if ($LASTEXITCODE -eq 0 -and @($versions -cmatch $versionPattern).Count -eq 2) {
+                $Image = $candidate
+                break
+            }
+        }
+        if (-not $Image) { throw 'COMPATIBLE_SUPABASE_IMAGE_NOT_FOUND' }
+    }
+    if (-not $Image) { $Image = $summary.image_id }
+    if ($Image -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9_./:@-]*$') { throw 'INVALID_LOCAL_IMAGE' }
+    $imageId = & $docker image inspect --format '{{.Id}}' $Image 2>$null
+    if ($LASTEXITCODE -ne 0 -or $imageId -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'LOCAL_IMAGE_NOT_FOUND' }
+
     $work = Join-Path ([IO.Path]::GetTempPath()) $container
     if ($work.Contains(',')) { throw 'LOCAL_TEMP_PATH_REQUIRED' }
     $null = New-Item -ItemType Directory -Path $work
@@ -96,7 +116,7 @@ mkdir -m 700 restore-check
 cd restore-check
 exec 2>private.log
 export PGHOST="$PWD" PGDATABASE=postgres PGUSER=restore_check_bootstrap PGCLIENTENCODING=UTF8
-export PGTZ=UTC
+export PGTZ=UTC LC_ALL=C
 # The wrapper reports only allowlisted stage names. SQL errors stay in the container.
 stage() { printf 'STAGE:%s\n' "$1"; }
 if [ "$(pg_restore --version | sed -E 's/.* ([0-9]+)\..*/\1/')" != "$1" ]; then
@@ -128,6 +148,71 @@ start_cluster() {
   printf "listen_addresses = ''\nunix_socket_directories = '%s'\nshared_preload_libraries = '%s'\ncron.launch_active_jobs = off\n" "$PGHOST" "$preload" >> "$1/postgresql.conf"
   pg_ctl -D "$1" -l "$PWD/server.log" -w start > /dev/null
 }
+restore_roles() {
+  roles_sql=/backup/roles-reference.sql
+  psql --version | sed -nE 's/^psql \(PostgreSQL\) ([0-9]+\.[0-9]+)([[:space:]].*)?$/ROLE_PSQL_VERSION:\1/p'
+  # Compare the dump's CREATE ROLE statements with built-in and pre-existing roles.
+  # Keep role names, statements and diagnostic text inside the disposable container.
+  if [ ! -r "$roles_sql" ]; then printf 'ROLE_ERROR:FileUnreadable\n'; return 1; fi
+  if ! pg -c "SELECT 'CREATE ROLE ' || pg_catalog.quote_ident(rolname) || ';' FROM pg_catalog.pg_roles" > existing-roles; then
+    printf 'ROLE_ERROR:CatalogQueryFailed\n'
+    return 1
+  fi
+  sed -n '/^CREATE ROLE .*;$/p' "$roles_sql" | sort -u > backup-role-creates
+  sort -u existing-roles > existing-role-creates
+  conflicts=$(comm -12 backup-role-creates existing-role-creates | awk 'END {print NR + 0}')
+  printf 'ROLE_CONFLICTS:%s\n' "$conflicts"
+
+  if pg --single-transaction -v VERBOSITY=verbose -f "$roles_sql" >/dev/null 2>roles-error; then
+    return 0
+  fi
+  # Only controlled diagnostics leave the container.
+  awk '
+    /^psql:.*: ERROR:  [0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z]:/ {
+      state = substr($0, index($0, "ERROR:  ") + 8, 5)
+      print "ROLE_SQLSTATE:" state
+      if (state == "42710") print "ROLE_ERROR:DuplicateObject"
+      else if (state == "42501") print "ROLE_ERROR:InsufficientPrivilege"
+      else if (state == "42704") print "ROLE_ERROR:UndefinedObject"
+      else if (state == "42601") print "ROLE_ERROR:SqlSyntax"
+      else if (state == "0LP01") print "ROLE_ERROR:InvalidGrant"
+      else print "ROLE_ERROR:ServerError"
+      exit
+    }
+    /invalid command \\(un)?restrict([[:space:]]|$)/ {
+      print "ROLE_ERROR:PsqlRestrictUnsupported"
+      exit
+    }
+    /(^psql:.*: error:|^psql: error:)/ { print "ROLE_ERROR:PsqlClientError"; exit }
+  ' roles-error
+  line_number=$(sed -n 's|^psql:/backup/roles-reference\.sql:\([0-9][0-9]*\):.*|\1|p' roles-error | head -n 1)
+  if [ -n "$line_number" ]; then
+    printf 'ROLE_LINE:%s\n' "$line_number"
+    case "$(sed -n "${line_number}p" "$roles_sql")" in
+      'CREATE ROLE '*) printf 'ROLE_STATEMENT:CreateRole\n';;
+      'ALTER ROLE '*) printf 'ROLE_STATEMENT:AlterRole\n';;
+      'GRANT '*) printf 'ROLE_STATEMENT:Grant\n';;
+      'REVOKE '*) printf 'ROLE_STATEMENT:Revoke\n';;
+      'SET '*) printf 'ROLE_STATEMENT:Set\n';;
+    esac
+  fi
+  return 1
+}
+role_catalog() {
+  pg <<'SQL'
+SELECT jsonb_build_object(
+ 'roles', coalesce((SELECT jsonb_agg(to_jsonb(r) - 'oid' - 'rolpassword' ORDER BY rolname)
+    FROM pg_catalog.pg_roles r), '[]'::jsonb),
+ 'memberships', coalesce((SELECT jsonb_agg(jsonb_build_array(granted.rolname, member.rolname,
+    grantor.rolname, m.admin_option, to_jsonb(m)->'inherit_option', to_jsonb(m)->'set_option')
+    ORDER BY granted.rolname, member.rolname, grantor.rolname)
+    FROM pg_catalog.pg_auth_members m
+    JOIN pg_catalog.pg_roles granted ON granted.oid=m.roleid
+    JOIN pg_catalog.pg_roles member ON member.oid=m.member
+    JOIN pg_catalog.pg_roles grantor ON grantor.oid=m.grantor), '[]'::jsonb)
+);
+SQL
+}
 inventory() {
   pg -f /backup/manifest.sql
 }
@@ -153,7 +238,7 @@ SQL
 stage StartRestoreServer
 start_cluster full
 stage RestoreRoles
-pg -f /backup/roles-reference.sql >/dev/null
+restore_roles
 stage RestoreArchive
 pg_restore -w --exit-on-error --single-transaction --dbname=postgres /backup/db-full.dump
 printf 'ARCHIVE:ok\n'
@@ -162,19 +247,23 @@ inventory > actual.json
 stage DumpRestoredSchema
 schema full-schema
 rls > full-rls
+role_catalog > full-roles
 pg_ctl -D full -m fast -w stop >/dev/null
 rm -rf full
 
 stage StartReferenceServer
 start_cluster reference
+stage RestoreReferenceRoles
+restore_roles
 stage RestoreReferenceSchema
-pg -f /backup/roles-reference.sql >/dev/null
 pg --single-transaction -f /backup/schema-reference.sql >/dev/null
 stage CompareSchemaAndRls
 schema reference-schema
 rls > reference-rls
+role_catalog > reference-roles
 if cmp -s full-schema reference-schema; then printf 'SCHEMA:true\n'; else printf 'SCHEMA:false\n'; fi
 if cmp -s full-rls reference-rls; then printf 'RLS:true\n'; else printf 'RLS:false\n'; fi
+if cmp -s full-roles reference-roles; then printf 'ROLES:true\n'; else printf 'ROLES:false\n'; fi
 # Inventory is parsed by the wrapper and filtered before emission to the user.
 printf 'INVENTORY:'
 cat actual.json
@@ -194,7 +283,7 @@ stage Complete
     $dockerExit = $LASTEXITCODE
 
     $stages = @('ServerMajorMismatch', 'ImageExtensionsMissing', 'StartRestoreServer', 'RestoreRoles', 'RestoreArchive',
-        'ReadRestoredInventory', 'DumpRestoredSchema', 'StartReferenceServer', 'RestoreReferenceSchema',
+        'ReadRestoredInventory', 'DumpRestoredSchema', 'StartReferenceServer', 'RestoreReferenceRoles', 'RestoreReferenceSchema',
         'CompareSchemaAndRls', 'Complete')
     $missing = @()
     foreach ($line in $output) {
@@ -206,6 +295,20 @@ stage Complete
             $result.SchemaMatches = ($Matches[1] -ceq 'true')
         } elseif ($line -cmatch '^RLS:(true|false)$') {
             $result.RlsMatches = ($Matches[1] -ceq 'true')
+        } elseif ($line -cmatch '^ROLES:(true|false)$') {
+            $result.RoleCatalogMatches = ($Matches[1] -ceq 'true')
+        } elseif ($line -cmatch '^ROLE_CONFLICTS:([0-9]{1,9})$') {
+            $result.ExistingRoleCreateConflicts = [int]$Matches[1]
+        } elseif ($line -cmatch '^ROLE_ERROR:(FileUnreadable|CatalogQueryFailed|DuplicateObject|InsufficientPrivilege|UndefinedObject|SqlSyntax|InvalidGrant|ServerError|PsqlRestrictUnsupported|PsqlClientError)$') {
+            $result.RoleError = $Matches[1]
+        } elseif ($line -cmatch '^ROLE_SQLSTATE:([0-9A-Z]{5})$') {
+            $result.RoleSqlState = $Matches[1]
+        } elseif ($line -cmatch '^ROLE_STATEMENT:(CreateRole|AlterRole|Grant|Revoke|Set)$') {
+            $result.RoleStatement = $Matches[1]
+        } elseif ($line -cmatch '^ROLE_PSQL_VERSION:([0-9]{1,3}\.[0-9]{1,3})$') {
+            $result.RolePsqlVersion = $Matches[1]
+        } elseif ($line -cmatch '^ROLE_LINE:([0-9]{1,9})$') {
+            $result.RoleSqlLine = [int]$Matches[1]
         } elseif ($line -cmatch '^MISSING:([a-zA-Z0-9_-]+)$' -and $Matches[1] -cin $extensions) {
             $missing += $Matches[1]
         } elseif ($line.StartsWith('INVENTORY:', [StringComparison]::Ordinal)) {
@@ -236,7 +339,7 @@ stage Complete
     $result.EventTriggersMatch = (($reference.event_triggers | ConvertTo-Json -Depth 10 -Compress) -ceq
         ($restored.event_triggers | ConvertTo-Json -Depth 10 -Compress))
     if ($false -in $counts.Values -or $false -in $rowHashes.Values -or
-        -not ($result.ArchiveRestoredWithoutErrors -and $result.SchemaMatches -and $result.RlsMatches -and
+        -not ($result.ArchiveRestoredWithoutErrors -and $result.SchemaMatches -and $result.RlsMatches -and $result.RoleCatalogMatches -and
               $result.KurodakeMasterMatches -and $result.ExtensionsMatch -and $result.EventTriggersMatch)) {
         throw 'RESTORED_INVENTORY_OR_SCHEMA_MISMATCH'
     }
@@ -246,7 +349,7 @@ stage Complete
 } catch {
     $safeCodes = @('DOCKER_LINUX_REQUIRED','LOCAL_DOCKER_REQUIRED','LOCAL_BACKUP_PATH_REQUIRED','COMPLETED_BACKUP_NOT_FOUND',
         'INVALID_BACKUP_FILE','UNEXPECTED_BACKUP_SOURCE','INVALID_HASH_LIST','BACKUP_CHECKSUM_MISMATCH',
-        'BACKUP_INVENTORY_MISMATCH','INVALID_LOCAL_IMAGE','LOCAL_IMAGE_NOT_FOUND','INVALID_EXTENSION_NAME',
+        'BACKUP_INVENTORY_MISMATCH','INVALID_LOCAL_IMAGE','LOCAL_IMAGE_NOT_FOUND','COMPATIBLE_SUPABASE_IMAGE_NOT_FOUND','INVALID_EXTENSION_NAME',
         'LOCAL_TEMP_PATH_REQUIRED','ISOLATED_RESTORE_STOPPED','RESTORED_INVENTORY_OR_SCHEMA_MISMATCH')
     $result.ErrorCode = 'LOCAL_OPERATION_FAILED'
     if ($_.Exception.Message -cin $safeCodes) { $result.ErrorCode = $_.Exception.Message }
