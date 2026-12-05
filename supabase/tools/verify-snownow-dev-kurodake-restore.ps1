@@ -81,6 +81,10 @@ try {
     foreach ($ext in $extensions) {
         if ($ext -cnotmatch '^[a-zA-Z0-9_-]+$') { throw 'INVALID_EXTENSION_NAME' }
     }
+    $extensionSpecs = @($reference.extensions | ForEach-Object {
+        if ($_.version -cnotmatch '^[a-zA-Z0-9_.+~-]+$') { throw 'INVALID_EXTENSION_VERSION' }
+        $_.name + '=' + $_.version
+    })
     if ($FindSupabaseImage -and -not $Image) {
         $probe = 'set -eu; shared=$(pg_config --sharedir); for ext do test -f $shared/extension/$ext.control; done; postgres --version; pg_restore --version'
         $images = & $docker image ls --no-trunc --format '{{.Repository}} {{.ID}}' 2>$null
@@ -119,6 +123,7 @@ unset PGSERVICE PGSERVICEFILE PGOPTIONS PGHOSTADDR
 export PGHOST="$PWD" PGDATABASE=postgres PGPORT=5432 PGCLIENTENCODING=UTF8
 export PGTZ=UTC LC_ALL=C
 # The wrapper reports only allowlisted stage names. SQL errors stay in the container.
+exec 3>&1
 stage() { printf 'STAGE:%s\n' "$1"; }
 stage VerifyStagedInputs
 for file in db-full.dump roles-reference.sql schema-reference.sql manifest.sql; do
@@ -136,7 +141,8 @@ fi
 shift
 shared=$(pg_config --sharedir)
 missing=0
-for ext do
+for spec do
+  ext=${spec%%=*}
   if [ ! -f "$shared/extension/$ext.control" ]; then
     printf 'MISSING:%s\n' "$ext"
     missing=1
@@ -170,16 +176,71 @@ awk -v role="$bootstrap_role" '
 export PGUSER="$bootstrap_role"
 printf 'BOOTSTRAP_REUSED:true\n'
 preload=''
-for ext do
+for spec do
+  ext=${spec%%=*}
   case "$ext" in pg_cron|pg_net|pg_stat_statements|pgsodium)
     preload="${preload:+$preload,}$ext"
   esac
 done
 pg() { psql -X -qAt -w -v ON_ERROR_STOP=1 "$@"; }
 start_cluster() {
-  initdb -D "$1" --encoding=UTF8 --locale=C --auth=trust -U "$PGUSER" >init.log
-  printf "listen_addresses = ''\nunix_socket_directories = '%s'\nshared_preload_libraries = '%s'\ncron.launch_active_jobs = off\n" "$PGHOST" "$preload" >> "$1/postgresql.conf"
+  initdb -D "$1" --encoding=UTF8 --locale=C --auth=trust -U "$PGUSER" >init.log || return
+  printf "listen_addresses = ''\nunix_socket_directories = '%s'\nshared_preload_libraries = '%s'\ncron.launch_active_jobs = off\nlc_messages = 'C'\nlog_line_prefix = '%%p '\nlog_error_verbosity = verbose\nlog_min_error_statement = panic\n" "$PGHOST" "$preload" >> "$1/postgresql.conf" || return
   pg_ctl -D "$1" -l "$PWD/server.log" -w start > /dev/null
+}
+check_extension_versions() {
+  pg -c "SELECT name || '=' || version FROM pg_catalog.pg_available_extension_versions" > available-versions || return
+  pg -c "SELECT name || '=' || default_version FROM pg_catalog.pg_available_extensions" > default-versions || return
+  incompatible=0
+  for spec do
+    if ! grep -Fxq -- "$spec" available-versions; then
+      printf 'EXT_VERSION_MISSING:%s\n' "${spec%%=*}"
+      incompatible=1
+    elif ! grep -Fxq -- "$spec" default-versions; then
+      printf 'EXT_DEFAULT_DIFFERS:%s\n' "${spec%%=*}"
+    fi
+  done
+  test "$incompatible" -eq 0
+}
+check_step() {
+  offset=0
+  if [ -f server.log ]; then offset=$(wc -l < server.log); fi
+  if "$@" 2>step-error; then return 0; else failure=$?; fi
+  printf 'CHECK_EXIT:%s\n' "$failure" >&3
+  if [ -f server.log ]; then
+    # PostgreSQL emits a numeric code on its first error line with verbose logging.
+    sed -n "$((offset + 1)),\$p" server.log | awk '
+      /^[0-9]+ (ERROR|FATAL|PANIC):  [0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z]:/ {
+        code=$3; sub(/:$/, "", code); print "CHECK_SQLSTATE:" code; exit
+      }' >&3
+  fi
+  awk '
+    /^pg_restore: from TOC entry [0-9]+;/ { toc=$5; sub(/;$/, "", toc) }
+    /^Command was: CREATE EXTENSION/ { kind="CreateExtension" }
+    /^Command was: CREATE POLICY/ { kind="CreatePolicy" }
+    /^Command was: CREATE EVENT TRIGGER/ { kind="CreateEventTrigger" }
+    /^Command was: CREATE SCHEMA/ { kind="CreateSchema" }
+    /^Command was: CREATE (TABLE|FOREIGN TABLE)/ { kind="CreateTable" }
+    /^Command was: CREATE (VIEW|MATERIALIZED VIEW)/ { kind="CreateView" }
+    /^Command was: CREATE (FUNCTION|PROCEDURE|OR REPLACE FUNCTION)/ { kind="CreateRoutine" }
+    /^Command was: (GRANT|REVOKE|ALTER DEFAULT PRIVILEGES)/ { kind="Privileges" }
+    /^Command was: ALTER [A-Z ]+.*OWNER TO/ { kind="Ownership" }
+    /^Command was: (COPY|INSERT INTO)/ { kind="LoadData" }
+    /^pg_restore: error: COPY failed/ { kind="LoadData" }
+    /^Command was: SET/ { kind="SessionSetting" }
+    /^pg_restore: error: .*unsupported version.*file header/ { client="UnsupportedArchiveVersion" }
+    /^pg_restore: error: .*(could not open input file|could not read from input file|did not find magic string)/ { client="ArchiveReadError" }
+    /invalid command \\(un)?restrict([[:space:]]|$)/ { client="PsqlRestrictUnsupported" }
+    /^psql:[^:]+:[0-9]+: (ERROR|error):/ {
+      split($0, fields, ":"); if (line == "") line=fields[3]
+    }
+    END {
+      if (toc != "") print "CHECK_TOC:" toc
+      if (kind != "") print "CHECK_KIND:" kind
+      if (client != "") print "CHECK_CLIENT:" client
+      if (line != "") print "CHECK_LINE:" line
+    }' step-error >&3
+  return "$failure"
 }
 restore_roles() {
   roles_sql="$PWD/roles-for-restore.sql"
@@ -250,7 +311,7 @@ inventory() {
   pg -f /tmp/snownow-input/manifest.sql
 }
 schema() {
-  pg_dump -w --schema-only --quote-all-identifiers --file="$1.raw"
+  pg_dump -w --schema-only --quote-all-identifiers --file="$1.raw" || return
   # pg_dump emits random psql safety tokens. Keep all schema statements and privileges.
   sed -e '/^\\restrict [a-zA-Z0-9][a-zA-Z0-9]*$/d' -e '/^\\unrestrict [a-zA-Z0-9][a-zA-Z0-9]*$/d' "$1.raw" > "$1"
 }
@@ -269,31 +330,38 @@ SQL
 }
 
 stage StartRestoreServer
-start_cluster full
+check_step start_cluster full
+stage CheckExtensionVersions
+check_step check_extension_versions "$@"
+stage ReadArchiveCatalog
+check_step pg_restore --list /tmp/snownow-input/db-full.dump > archive-catalog
+sed -nE 's/^;[[:space:]]*Dumped from database version: ([0-9]+\.[0-9]+)([[:space:]].*)?$/ARCHIVE_SERVER:\1/p;
+  s/^;[[:space:]]*Dumped by pg_dump version: ([0-9]+\.[0-9]+)([[:space:]].*)?$/ARCHIVE_CLIENT:\1/p' archive-catalog
 stage RestoreRoles
 restore_roles
 stage RestoreArchive
-pg_restore -w --exit-on-error --single-transaction --dbname=postgres /tmp/snownow-input/db-full.dump
+check_step pg_restore -w --verbose --exit-on-error --single-transaction --dbname=postgres /tmp/snownow-input/db-full.dump
 printf 'ARCHIVE:ok\n'
 stage ReadRestoredInventory
-inventory > actual.json
+check_step inventory > actual.json
 stage DumpRestoredSchema
-schema full-schema
-rls > full-rls
-role_catalog > full-roles
+check_step schema full-schema
+stage InspectRestoredRls
+check_step rls > full-rls
+check_step role_catalog > full-roles
 pg_ctl -D full -m fast -w stop >/dev/null
 rm -rf full
 
 stage StartReferenceServer
-start_cluster reference
+check_step start_cluster reference
 stage RestoreReferenceRoles
 restore_roles
 stage RestoreReferenceSchema
-pg --single-transaction -f /tmp/snownow-input/schema-reference.sql >/dev/null
+check_step pg --single-transaction -v VERBOSITY=verbose -f /tmp/snownow-input/schema-reference.sql >/dev/null
 stage CompareSchemaAndRls
-schema reference-schema
-rls > reference-rls
-role_catalog > reference-roles
+check_step schema reference-schema
+check_step rls > reference-rls
+check_step role_catalog > reference-roles
 if cmp -s full-schema reference-schema; then printf 'SCHEMA:true\n'; else printf 'SCHEMA:false\n'; fi
 if cmp -s full-rls reference-rls; then printf 'RLS:true\n'; else printf 'RLS:false\n'; fi
 if cmp -s full-roles reference-roles; then printf 'ROLES:true\n'; else printf 'ROLES:false\n'; fi
@@ -391,11 +459,11 @@ stage Complete
     if ($LASTEXITCODE -ne 0) { throw 'STAGED_PERMISSIONS_FAILED' }
 
     $result.Stage = 'RunIsolatedContainer'
-    $output = @(& $docker exec --user postgres $container sh "$inputDir/verify.sh" $major @extensions 2>$null)
+    $output = @(& $docker exec --user postgres $container sh "$inputDir/verify.sh" $major @extensionSpecs 2>$null)
     $dockerExit = $LASTEXITCODE
 
     $stages = @('VerifyStagedInputs', 'ServerMajorMismatch', 'ImageExtensionsMissing', 'IdentifyBootstrapRole', 'StartRestoreServer', 'RestoreRoles',
-        'RestoreArchive', 'ReadRestoredInventory', 'DumpRestoredSchema', 'StartReferenceServer', 'RestoreReferenceRoles',
+        'CheckExtensionVersions', 'ReadArchiveCatalog', 'RestoreArchive', 'ReadRestoredInventory', 'DumpRestoredSchema', 'InspectRestoredRls', 'StartReferenceServer', 'RestoreReferenceRoles',
         'RestoreReferenceSchema', 'CompareSchemaAndRls', 'Complete')
     $missing = @()
     foreach ($line in $output) {
@@ -407,6 +475,10 @@ stage Complete
             $result.StagingFile = $Matches[1]
         } elseif ($line -ceq 'BOOTSTRAP_REUSED:true') {
             $result.BootstrapRoleReused = $true
+        } elseif ($line -cmatch '^ARCHIVE_SERVER:([0-9]{1,3}\.[0-9]{1,3})$') {
+            $result.ArchiveSourceServerVersion = $Matches[1]
+        } elseif ($line -cmatch '^ARCHIVE_CLIENT:([0-9]{1,3}\.[0-9]{1,3})$') {
+            $result.ArchivePgDumpVersion = $Matches[1]
         } elseif ($line -ceq 'ARCHIVE:ok') {
             $result.ArchiveRestoredWithoutErrors = $true
         } elseif ($line -cmatch '^SCHEMA:(true|false)$') {
@@ -427,6 +499,22 @@ stage Complete
             $result.RolePsqlVersion = $Matches[1]
         } elseif ($line -cmatch '^ROLE_LINE:([0-9]{1,9})$') {
             $result.RoleSqlLine = [int]$Matches[1]
+        } elseif ($line -cmatch '^CHECK_EXIT:([0-9]{1,3})$') {
+            $result.FailureExitCode = [int]$Matches[1]
+        } elseif ($line -cmatch '^CHECK_SQLSTATE:([0-9A-Z]{5})$') {
+            $result.FailureSqlState = $Matches[1]
+        } elseif ($line -cmatch '^CHECK_TOC:([0-9]{1,9})$') {
+            $result.FailureTocEntry = [int]$Matches[1]
+        } elseif ($line -cmatch '^CHECK_LINE:([0-9]{1,9})$') {
+            $result.FailureSqlLine = [int]$Matches[1]
+        } elseif ($line -cmatch '^CHECK_KIND:(CreateExtension|CreatePolicy|CreateEventTrigger|CreateSchema|CreateTable|CreateView|CreateRoutine|Privileges|Ownership|LoadData|SessionSetting)$') {
+            $result.FailureOperation = $Matches[1]
+        } elseif ($line -cmatch '^CHECK_CLIENT:(UnsupportedArchiveVersion|ArchiveReadError|PsqlRestrictUnsupported)$') {
+            $result.FailureClientCategory = $Matches[1]
+        } elseif ($line -cmatch '^EXT_VERSION_MISSING:([a-zA-Z0-9_-]+)$' -and $Matches[1] -cin $extensions) {
+            $result.MissingExtensionVersions = @($result.MissingExtensionVersions | Where-Object { $_ }) + @($Matches[1])
+        } elseif ($line -cmatch '^EXT_DEFAULT_DIFFERS:([a-zA-Z0-9_-]+)$' -and $Matches[1] -cin $extensions) {
+            $result.ExtensionDefaultVersionDiffers = @($result.ExtensionDefaultVersionDiffers | Where-Object { $_ }) + @($Matches[1])
         } elseif ($line -cmatch '^MISSING:([a-zA-Z0-9_-]+)$' -and $Matches[1] -cin $extensions) {
             $missing += $Matches[1]
         } elseif ($line.StartsWith('INVENTORY:', [StringComparison]::Ordinal)) {
@@ -469,7 +557,7 @@ stage Complete
 } catch {
     $safeCodes = @('DOCKER_LINUX_REQUIRED','LOCAL_DOCKER_REQUIRED','LOCAL_BACKUP_PATH_REQUIRED','COMPLETED_BACKUP_NOT_FOUND',
         'INVALID_BACKUP_FILE','UNEXPECTED_BACKUP_SOURCE','INVALID_HASH_LIST','BACKUP_CHECKSUM_MISMATCH',
-        'BACKUP_INVENTORY_MISMATCH','INVALID_LOCAL_IMAGE','LOCAL_IMAGE_NOT_FOUND','COMPATIBLE_SUPABASE_IMAGE_NOT_FOUND','INVALID_EXTENSION_NAME',
+        'BACKUP_INVENTORY_MISMATCH','INVALID_LOCAL_IMAGE','LOCAL_IMAGE_NOT_FOUND','COMPATIBLE_SUPABASE_IMAGE_NOT_FOUND','INVALID_EXTENSION_NAME','INVALID_EXTENSION_VERSION',
         'ISOLATED_CONTAINER_START_FAILED','STAGED_DIRECTORY_FAILED','STAGED_COPY_FAILED','STAGED_PERMISSIONS_FAILED',
         'STAGED_INPUT_VERIFICATION_FAILED','BOOTSTRAP_ROLE_UNDETERMINED','ISOLATED_RESTORE_STOPPED','RESTORED_INVENTORY_OR_SCHEMA_MISMATCH')
     $result.ErrorCode = 'LOCAL_OPERATION_FAILED'
