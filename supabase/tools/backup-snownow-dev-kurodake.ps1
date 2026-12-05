@@ -1,4 +1,4 @@
-﻿# Windows PowerShell 5.1. Only remote reads; never restores or migrates.
+# Windows PowerShell 5.1. Only remote reads; never restores or migrates.
 & {
     $ErrorActionPreference = 'Stop'
     $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -46,18 +46,26 @@
         $manifest = @'
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL row_security = off;
+-- Keep these SQL literals ASCII so Windows PowerShell file decoding cannot alter them.
+WITH expected AS (
+  SELECT U&'\5927\96EA\5C71\9ED2\5CB3\30B9\30AD\30FC\5834' AS name
+), master AS (
+  SELECT
+    EXISTS (SELECT FROM public.resorts WHERE id = 25) AS id_25_exists,
+    EXISTS (SELECT FROM public.resorts WHERE id = 25 AND name = expected.name) AS id_25_name_matches,
+    EXISTS (SELECT FROM public.resorts WHERE id = 25 AND is_active) AS id_25_active,
+    EXISTS (SELECT FROM public.resorts WHERE id = 26 AND name = expected.name) AS id_26_name_matches
+  FROM expected
+)
 SELECT pg_catalog.jsonb_build_object(
  'current_user',current_user,
- 'kurodake_master_ok', EXISTS (
-   SELECT FROM public.resorts WHERE id = 25 AND name = '大雪山黒岳スキー場' AND is_active
- ) AND NOT EXISTS (
-   SELECT FROM public.resorts WHERE id = 26 AND name = '大雪山黒岳スキー場'
- ),
+ 'kurodake_master_ok', master.id_25_name_matches AND master.id_25_active AND NOT master.id_26_name_matches,
+ 'kurodake_master_checks', pg_catalog.to_jsonb(master),
  'server_version',pg_catalog.current_setting('server_version'),
  'regions',(SELECT count(*) FROM public.regions),
  'resorts',(SELECT count(*) FROM public.resorts),
  'posts',(SELECT count(*) FROM snownow_private.snow_posts),
- 'wet_posts',(SELECT count(*) FROM snownow_private.snow_posts WHERE snow_type='湿雪'),
+ 'wet_posts',(SELECT count(*) FROM snownow_private.snow_posts WHERE snow_type=U&'\6E7F\96EA'),
  'auth_users',(SELECT count(*) FROM auth.users),
  'row_hashes',pg_catalog.jsonb_build_object(
    'regions',(SELECT pg_catalog.md5(coalesce(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(t) ORDER BY pg_catalog.to_jsonb(t)::text)::text,'[]')) FROM public.regions t),
@@ -75,7 +83,7 @@ SELECT pg_catalog.jsonb_build_object(
    'function_owner',pg_catalog.pg_get_userbyid(p.proowner),'security_definer',p.prosecdef,
    'definition_hash',pg_catalog.md5(pg_catalog.pg_get_functiondef(p.oid))) ORDER BY e.evtname)
    FROM pg_catalog.pg_event_trigger e JOIN pg_catalog.pg_proc p ON p.oid=e.evtfoid),'[]'::jsonb)
-);
+) FROM master;
 ROLLBACK;
 '@
         [IO.File]::WriteAllText((Join-Path $folder 'manifest.sql'), ($manifest -replace "`r`n","`n"), $utf8)
@@ -131,7 +139,7 @@ cmp -s /backup/before.json /backup/after.json
             '--mount',"type=bind,source=$folder,target=/backup",
             '-e',"PGHOST=$dbHost",'-e',"PGUSER=postgres.$ref",'-e','PGPORT=5432',
             '-e','PGDATABASE=postgres','-e','PGSSLMODE=verify-full','-e','PGSSLROOTCERT=/backup/root.crt',
-            '-e','PGCONNECT_TIMEOUT=20','-e','PGAPPNAME=snownow-dev-readonly-backup',
+            '-e','PGCLIENTENCODING=UTF8','-e','PGCONNECT_TIMEOUT=20','-e','PGAPPNAME=snownow-dev-readonly-backup',
             '-e','PGOPTIONS=-c default_transaction_read_only=on',
             '--entrypoint','sh'
         )
@@ -145,8 +153,16 @@ cmp -s /backup/before.json /backup/after.json
             $code = $LASTEXITCODE
         }
         if ($code -ne 0) { throw 'Read-only connection / source inventory failed.' }
-        $before = Get-Content -Raw -LiteralPath (Join-Path $folder 'before.json') | ConvertFrom-Json
+        $before = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $folder 'before.json') | ConvertFrom-Json
         if ($before.current_user -ne 'postgres' -or $before.kurodake_master_ok -ne $true) {
+            $checks = $before.kurodake_master_checks
+            [ordered]@{
+                DbRoleIsPostgres = ($before.current_user -ceq 'postgres')
+                Id25Exists = $checks.id_25_exists
+                Id25NameMatches = $checks.id_25_name_matches
+                Id25IsActive = $checks.id_25_active
+                Id26NameMatches = $checks.id_26_name_matches
+            } | ConvertTo-Json -Compress
             throw 'Source does not match the reviewed snownow-dev project and Kurodake master. Stopped before dump.'
         }
         $secret64 | & docker.exe @dockerBase $image /backup/backup.sh
