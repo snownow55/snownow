@@ -9,6 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $result = [ordered]@{ Status = 'FAILED'; Stage = 'Docker'; ErrorCode = $null }
 $work = $null
+$restoreInputs = @('db-full.dump', 'roles-reference.sql', 'schema-reference.sql', 'manifest.sql')
 $container = 'snownow-restore-' + [guid]::NewGuid().ToString('N')
 $containerInvoked = $false
 $exitCode = 1
@@ -40,8 +41,7 @@ try {
     if (-not $backup) { throw 'COMPLETED_BACKUP_NOT_FOUND' }
 
     $result.Stage = 'BackupIntegrity'
-    $required = @('SUCCESS-summary.json', 'SHA256SUMS.txt', 'db-full.dump', 'roles-reference.sql',
-        'schema-reference.sql', 'manifest.sql', 'before.json', 'after.json')
+    $required = @('SUCCESS-summary.json', 'SHA256SUMS.txt', 'before.json', 'after.json') + $restoreInputs
     foreach ($name in $required) {
         $file = Get-Item -LiteralPath (Join-Path $backup.FullName $name)
         if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -105,7 +105,6 @@ try {
     if ($LASTEXITCODE -ne 0 -or $imageId -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'LOCAL_IMAGE_NOT_FOUND' }
 
     $work = Join-Path ([IO.Path]::GetTempPath()) $container
-    if ($work.Contains(',')) { throw 'LOCAL_TEMP_PATH_REQUIRED' }
     $null = New-Item -ItemType Directory -Path $work
     $runner = @'
 #!/bin/sh
@@ -119,6 +118,15 @@ export PGHOST="$PWD" PGDATABASE=postgres PGUSER=restore_check_bootstrap PGCLIENT
 export PGTZ=UTC LC_ALL=C
 # The wrapper reports only allowlisted stage names. SQL errors stay in the container.
 stage() { printf 'STAGE:%s\n' "$1"; }
+stage VerifyStagedInputs
+for file in db-full.dump roles-reference.sql schema-reference.sql manifest.sql; do
+  if [ ! -f "/tmp/snownow-input/$file" ] || [ ! -r "/tmp/snownow-input/$file" ]; then
+    printf 'STAGED_UNREADABLE:%s\n' "$file"
+    exit 1
+  fi
+done
+(cd /tmp/snownow-input && sha256sum -c restore-sha256.txt >/dev/null)
+printf 'STAGED_OK:true\n'
 if [ "$(pg_restore --version | sed -E 's/.* ([0-9]+)\..*/\1/')" != "$1" ]; then
   stage ServerMajorMismatch
   exit 1
@@ -149,7 +157,7 @@ start_cluster() {
   pg_ctl -D "$1" -l "$PWD/server.log" -w start > /dev/null
 }
 restore_roles() {
-  roles_sql=/backup/roles-reference.sql
+  roles_sql=/tmp/snownow-input/roles-reference.sql
   psql --version | sed -nE 's/^psql \(PostgreSQL\) ([0-9]+\.[0-9]+)([[:space:]].*)?$/ROLE_PSQL_VERSION:\1/p'
   # Compare the dump's CREATE ROLE statements with built-in and pre-existing roles.
   # Keep role names, statements and diagnostic text inside the disposable container.
@@ -185,7 +193,7 @@ restore_roles() {
     }
     /(^psql:.*: error:|^psql: error:)/ { print "ROLE_ERROR:PsqlClientError"; exit }
   ' roles-error
-  line_number=$(sed -n 's|^psql:/backup/roles-reference\.sql:\([0-9][0-9]*\):.*|\1|p' roles-error | head -n 1)
+  line_number=$(sed -n 's|^psql:/tmp/snownow-input/roles-reference\.sql:\([0-9][0-9]*\):.*|\1|p' roles-error | head -n 1)
   if [ -n "$line_number" ]; then
     printf 'ROLE_LINE:%s\n' "$line_number"
     case "$(sed -n "${line_number}p" "$roles_sql")" in
@@ -214,7 +222,7 @@ SELECT jsonb_build_object(
 SQL
 }
 inventory() {
-  pg -f /backup/manifest.sql
+  pg -f /tmp/snownow-input/manifest.sql
 }
 schema() {
   pg_dump -w --schema-only --quote-all-identifiers --file="$1.raw"
@@ -240,7 +248,7 @@ start_cluster full
 stage RestoreRoles
 restore_roles
 stage RestoreArchive
-pg_restore -w --exit-on-error --single-transaction --dbname=postgres /backup/db-full.dump
+pg_restore -w --exit-on-error --single-transaction --dbname=postgres /tmp/snownow-input/db-full.dump
 printf 'ARCHIVE:ok\n'
 stage ReadRestoredInventory
 inventory > actual.json
@@ -256,7 +264,7 @@ start_cluster reference
 stage RestoreReferenceRoles
 restore_roles
 stage RestoreReferenceSchema
-pg --single-transaction -f /backup/schema-reference.sql >/dev/null
+pg --single-transaction -f /tmp/snownow-input/schema-reference.sql >/dev/null
 stage CompareSchemaAndRls
 schema reference-schema
 rls > reference-rls
@@ -273,22 +281,77 @@ stage Complete
     $utf8 = New-Object System.Text.UTF8Encoding($false)
     [IO.File]::WriteAllText((Join-Path $work 'verify.sh'), ($runner -replace "`r`n", "`n"), $utf8)
 
-    $result.Stage = 'RunIsolatedContainer'
-    $argsDocker = @('run', '--rm', '--pull=never', '--name', $container,
-        '--network=none', '--log-driver=none', '--cap-drop=ALL', '--security-opt=no-new-privileges',
-        '--user', 'postgres', '--mount', "type=bind,source=$($backup.FullName),target=/backup,readonly",
-        '--mount', "type=bind,source=$work,target=/verify,readonly", '--entrypoint', 'sh')
+    $stagedChecksums = @($restoreInputs | ForEach-Object {
+        $hashes[$_].ToLowerInvariant() + '  ' + $_
+    })
+    [IO.File]::WriteAllText((Join-Path $work 'restore-sha256.txt'), (($stagedChecksums -join "`n") + "`n"), $utf8)
+
+    # Inspect the old bind mount as the same postgres user without reading file contents.
+    $result.Stage = 'InspectLegacyMount'
+    $legacyProbe = @(
+        'if test ! -d /legacy; then echo mount:Unavailable; exit 0; fi;'
+        'if test ! -x /legacy; then echo mount:NotTraversable; exit 0; fi;'
+        'echo mount:Traversable;'
+        'for f do p=/legacy/$f;'
+        'if test ! -f $p; then echo $f:Missing;'
+        'elif test -r $p; then echo $f:Readable;'
+        'elif test $(stat -c %u $p) != $(id -u) && test $(stat -c %a $p) = 600; then echo $f:OwnerOnlyDifferentUid;'
+        'else echo $f:Denied; fi; done'
+    ) -join ' '
+    $dockerIsolation = @('--rm', '--pull=never', '--name', $container, '--network=none', '--log-driver=none',
+        '--cap-drop=ALL', '--security-opt=no-new-privileges', '--user', 'postgres', '--entrypoint', 'sh')
     $containerInvoked = $true
-    $output = @(& $docker @argsDocker $imageId /verify/verify.sh $major @extensions 2>$null)
+    $legacyOutput = @(& $docker run @dockerIsolation --read-only `
+        --mount "type=bind,source=$($backup.FullName),target=/legacy,readonly" `
+        $imageId -c $legacyProbe probe @restoreInputs 2>$null)
+    $legacy = [ordered]@{ Mount = 'ProbeFailed' }
+    foreach ($line in $legacyOutput) {
+        if ($line -cmatch '^mount:(Unavailable|NotTraversable|Traversable)$') {
+            $legacy.Mount = $Matches[1]
+        } elseif ($line -cmatch '^([a-z.-]+):(Missing|Readable|OwnerOnlyDifferentUid|Denied)$' -and
+                  $Matches[1] -cin $restoreInputs) {
+            $legacy[$Matches[1]] = $Matches[2]
+        }
+    }
+    $result.LegacyBindMount = $legacy
+
+    # Use only private copies and Linux permissions inside the disposable container.
+    $result.Stage = 'StartIsolatedContainer'
+    & $docker run -d @dockerIsolation $imageId -c 'exec sleep 86400' 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'ISOLATED_CONTAINER_START_FAILED' }
+
+    $result.Stage = 'StageRestoreInputs'
+    $inputDir = '/tmp/snownow-input'
+    & $docker exec --user 0 $container mkdir -m 0755 $inputDir 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'STAGED_DIRECTORY_FAILED' }
+    foreach ($name in ($restoreInputs + @('verify.sh', 'restore-sha256.txt'))) {
+        $source = $backup.FullName
+        if ($name -cin @('verify.sh', 'restore-sha256.txt')) { $source = $work }
+        & $docker cp (Join-Path $source $name) "${container}:$inputDir/$name" 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            $result.StagingFile = $name
+            throw 'STAGED_COPY_FAILED'
+        }
+    }
+    & $docker exec --user 0 $container sh -c 'chmod 0444 /tmp/snownow-input/* && chmod 0555 /tmp/snownow-input' `
+        2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'STAGED_PERMISSIONS_FAILED' }
+
+    $result.Stage = 'RunIsolatedContainer'
+    $output = @(& $docker exec --user postgres $container sh "$inputDir/verify.sh" $major @extensions 2>$null)
     $dockerExit = $LASTEXITCODE
 
-    $stages = @('ServerMajorMismatch', 'ImageExtensionsMissing', 'StartRestoreServer', 'RestoreRoles', 'RestoreArchive',
-        'ReadRestoredInventory', 'DumpRestoredSchema', 'StartReferenceServer', 'RestoreReferenceRoles', 'RestoreReferenceSchema',
-        'CompareSchemaAndRls', 'Complete')
+    $stages = @('VerifyStagedInputs', 'ServerMajorMismatch', 'ImageExtensionsMissing', 'StartRestoreServer', 'RestoreRoles',
+        'RestoreArchive', 'ReadRestoredInventory', 'DumpRestoredSchema', 'StartReferenceServer', 'RestoreReferenceRoles',
+        'RestoreReferenceSchema', 'CompareSchemaAndRls', 'Complete')
     $missing = @()
     foreach ($line in $output) {
         if ($line -cmatch '^STAGE:([A-Za-z]+)$' -and $Matches[1] -cin $stages) {
             $result.Stage = $Matches[1]
+        } elseif ($line -ceq 'STAGED_OK:true') {
+            $result.StagedInputChecksumsMatch = $true
+        } elseif ($line -cmatch '^STAGED_UNREADABLE:([a-z.-]+)$' -and $Matches[1] -cin $restoreInputs) {
+            $result.StagingFile = $Matches[1]
         } elseif ($line -ceq 'ARCHIVE:ok') {
             $result.ArchiveRestoredWithoutErrors = $true
         } elseif ($line -cmatch '^SCHEMA:(true|false)$') {
@@ -316,6 +379,7 @@ stage Complete
         }
     }
     if ($missing.Count) { $result.MissingImageExtensions = $missing }
+    if ($result.Stage -ceq 'VerifyStagedInputs') { throw 'STAGED_INPUT_VERIFICATION_FAILED' }
     if ($result.Stage -ceq 'RestoreArchive') { $result.ArchiveRestoredWithoutErrors = $false }
     if ($dockerExit -ne 0 -or $result.Stage -cne 'Complete') { throw 'ISOLATED_RESTORE_STOPPED' }
 
@@ -339,7 +403,7 @@ stage Complete
     $result.EventTriggersMatch = (($reference.event_triggers | ConvertTo-Json -Depth 10 -Compress) -ceq
         ($restored.event_triggers | ConvertTo-Json -Depth 10 -Compress))
     if ($false -in $counts.Values -or $false -in $rowHashes.Values -or
-        -not ($result.ArchiveRestoredWithoutErrors -and $result.SchemaMatches -and $result.RlsMatches -and $result.RoleCatalogMatches -and
+        -not ($result.StagedInputChecksumsMatch -and $result.ArchiveRestoredWithoutErrors -and $result.SchemaMatches -and $result.RlsMatches -and $result.RoleCatalogMatches -and
               $result.KurodakeMasterMatches -and $result.ExtensionsMatch -and $result.EventTriggersMatch)) {
         throw 'RESTORED_INVENTORY_OR_SCHEMA_MISMATCH'
     }
@@ -350,7 +414,8 @@ stage Complete
     $safeCodes = @('DOCKER_LINUX_REQUIRED','LOCAL_DOCKER_REQUIRED','LOCAL_BACKUP_PATH_REQUIRED','COMPLETED_BACKUP_NOT_FOUND',
         'INVALID_BACKUP_FILE','UNEXPECTED_BACKUP_SOURCE','INVALID_HASH_LIST','BACKUP_CHECKSUM_MISMATCH',
         'BACKUP_INVENTORY_MISMATCH','INVALID_LOCAL_IMAGE','LOCAL_IMAGE_NOT_FOUND','COMPATIBLE_SUPABASE_IMAGE_NOT_FOUND','INVALID_EXTENSION_NAME',
-        'LOCAL_TEMP_PATH_REQUIRED','ISOLATED_RESTORE_STOPPED','RESTORED_INVENTORY_OR_SCHEMA_MISMATCH')
+        'ISOLATED_CONTAINER_START_FAILED','STAGED_DIRECTORY_FAILED','STAGED_COPY_FAILED','STAGED_PERMISSIONS_FAILED',
+        'STAGED_INPUT_VERIFICATION_FAILED','ISOLATED_RESTORE_STOPPED','RESTORED_INVENTORY_OR_SCHEMA_MISMATCH')
     $result.ErrorCode = 'LOCAL_OPERATION_FAILED'
     if ($_.Exception.Message -cin $safeCodes) { $result.ErrorCode = $_.Exception.Message }
 } finally {
