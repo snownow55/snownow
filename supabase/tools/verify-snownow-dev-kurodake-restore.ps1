@@ -1,0 +1,263 @@
+# Compatible with Windows PowerShell 5.1. The file intentionally contains only ASCII.
+[CmdletBinding()]
+param(
+    [string]$BackupRoot = (Join-Path $env:USERPROFILE 'SNOWVIKING-private-backups'),
+    [string]$Image
+)
+
+$ErrorActionPreference = 'Stop'
+$result = [ordered]@{ Status = 'FAILED'; Stage = 'Docker'; ErrorCode = $null }
+$work = $null
+$container = 'snownow-restore-' + [guid]::NewGuid().ToString('N')
+$containerInvoked = $false
+$exitCode = 1
+
+try {
+    $docker = (Get-Command docker.exe -CommandType Application).Source
+    $dockerEndpoint = $env:DOCKER_HOST
+    if ($env:DOCKER_CONTEXT -or -not $dockerEndpoint) {
+        $dockerEndpoint = & $docker context inspect --format '{{.Endpoints.docker.Host}}' 2>$null
+        if ($LASTEXITCODE -ne 0) { throw 'LOCAL_DOCKER_REQUIRED' }
+    }
+    if ($dockerEndpoint -cnotmatch '^npipe:/{4}\.(/|\\)pipe(/|\\)') { throw 'LOCAL_DOCKER_REQUIRED' }
+    $os = & $docker info --format '{{.OSType}}' 2>$null
+    if ($LASTEXITCODE -ne 0 -or $os -cne 'linux') { throw 'DOCKER_LINUX_REQUIRED' }
+
+    $result.Stage = 'BackupDiscovery'
+    $root = Get-Item -LiteralPath $BackupRoot
+    if ($root.FullName -notmatch '^[a-zA-Z]:\\' -or $root.FullName.Contains(',')) {
+        throw 'LOCAL_BACKUP_PATH_REQUIRED'
+    }
+    for ($parent = $root; $parent; $parent = $parent.Parent) {
+        if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'LOCAL_BACKUP_PATH_REQUIRED' }
+    }
+    $backup = Get-ChildItem -LiteralPath $root.FullName -Directory -Filter 'dev-*' |
+        Where-Object {
+            -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                (Test-Path -LiteralPath (Join-Path $_.FullName 'SUCCESS-summary.json') -PathType Leaf)
+        } | Sort-Object Name -Descending | Select-Object -First 1
+    if (-not $backup) { throw 'COMPLETED_BACKUP_NOT_FOUND' }
+
+    $result.Stage = 'BackupIntegrity'
+    $required = @('SUCCESS-summary.json', 'SHA256SUMS.txt', 'db-full.dump', 'roles-reference.sql',
+        'schema-reference.sql', 'manifest.sql', 'before.json', 'after.json')
+    foreach ($name in $required) {
+        $file = Get-Item -LiteralPath (Join-Path $backup.FullName $name)
+        if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'INVALID_BACKUP_FILE'
+        }
+    }
+    $summary = Get-Content -LiteralPath (Join-Path $backup.FullName 'SUCCESS-summary.json') -Raw -Encoding UTF8 |
+        ConvertFrom-Json
+    if ($summary.status -cne 'ACQUIRED_NOT_RESTORE_TESTED' -or $summary.kurodake_master_ok -ne $true -or
+        $summary.project_ref -cne 'viidjrhaoxcvunbfdbni' -or $summary.image_id -cnotmatch '^sha256:[0-9a-f]{64}$') {
+        throw 'UNEXPECTED_BACKUP_SOURCE'
+    }
+    $hashes = @{}
+    foreach ($line in (Get-Content -LiteralPath (Join-Path $backup.FullName 'SHA256SUMS.txt') -Encoding UTF8)) {
+        if ($line -cnotmatch '^([0-9a-fA-F]{64})  ([a-zA-Z0-9_.-]+)$' -or $hashes.ContainsKey($Matches[2])) {
+            throw 'INVALID_HASH_LIST'
+        }
+        $hashes[$Matches[2]] = $Matches[1]
+    }
+    foreach ($name in ($required | Where-Object { $_ -notin @('SUCCESS-summary.json', 'SHA256SUMS.txt') })) {
+        $actual = (Get-FileHash -LiteralPath (Join-Path $backup.FullName $name) -Algorithm SHA256).Hash
+        if ($hashes[$name] -ne $actual) { throw 'BACKUP_CHECKSUM_MISMATCH' }
+    }
+    if ($hashes['before.json'] -ne $hashes['after.json']) { throw 'BACKUP_INVENTORY_MISMATCH' }
+    $result.BackupChecksumsMatch = $true
+
+    $result.Stage = 'PostgreSQLImage'
+    if (-not $Image) { $Image = $summary.image_id }
+    if ($Image -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9_./:@-]*$') { throw 'INVALID_LOCAL_IMAGE' }
+    $imageId = & $docker image inspect --format '{{.Id}}' $Image 2>$null
+    if ($LASTEXITCODE -ne 0 -or $imageId -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'LOCAL_IMAGE_NOT_FOUND' }
+
+    $reference = Get-Content -LiteralPath (Join-Path $backup.FullName 'before.json') -Encoding UTF8 -Raw |
+        ConvertFrom-Json
+    if ($reference.current_user -cne 'postgres' -or $reference.kurodake_master_ok -ne $true -or
+        $reference.server_version -notmatch '^(1[4-8])\.[0-9]+(?:\s|$)') {
+        throw 'UNEXPECTED_BACKUP_SOURCE'
+    }
+    $major = $Matches[1]
+    $extensions = @($reference.extensions | ForEach-Object { $_.name })
+    foreach ($ext in $extensions) {
+        if ($ext -cnotmatch '^[a-zA-Z0-9_-]+$') { throw 'INVALID_EXTENSION_NAME' }
+    }
+    $work = Join-Path ([IO.Path]::GetTempPath()) $container
+    if ($work.Contains(',')) { throw 'LOCAL_TEMP_PATH_REQUIRED' }
+    $null = New-Item -ItemType Directory -Path $work
+    $runner = @'
+#!/bin/sh
+set -eu
+umask 077
+cd /tmp
+mkdir -m 700 restore-check
+cd restore-check
+exec 2>private.log
+export PGHOST="$PWD" PGDATABASE=postgres PGUSER=restore_check_bootstrap PGCLIENTENCODING=UTF8
+export PGTZ=UTC
+# The wrapper reports only allowlisted stage names. SQL errors stay in the container.
+stage() { printf 'STAGE:%s\n' "$1"; }
+if [ "$(pg_restore --version | sed -E 's/.* ([0-9]+)\..*/\1/')" != "$1" ]; then
+  stage ServerMajorMismatch
+  exit 1
+fi
+shift
+shared=$(pg_config --sharedir)
+missing=0
+for ext do
+  if [ ! -f "$shared/extension/$ext.control" ]; then
+    printf 'MISSING:%s\n' "$ext"
+    missing=1
+  fi
+done
+if [ "$missing" -ne 0 ]; then
+  stage ImageExtensionsMissing
+  exit 1
+fi
+preload=''
+for ext do
+  case "$ext" in pg_cron|pg_net|pg_stat_statements|pgsodium)
+    preload="${preload:+$preload,}$ext"
+  esac
+done
+pg() { psql -X -qAt -w -v ON_ERROR_STOP=1 "$@"; }
+start_cluster() {
+  initdb -D "$1" --encoding=UTF8 --locale=C --auth=trust -U "$PGUSER" >init.log
+  printf "listen_addresses = ''\nunix_socket_directories = '%s'\nshared_preload_libraries = '%s'\ncron.launch_active_jobs = off\n" "$PGHOST" "$preload" >> "$1/postgresql.conf"
+  pg_ctl -D "$1" -l "$PWD/server.log" -w start > /dev/null
+}
+inventory() {
+  pg -f /backup/manifest.sql
+}
+schema() {
+  pg_dump -w --schema-only --quote-all-identifiers --file="$1.raw"
+  # pg_dump emits random psql safety tokens. Keep all schema statements and privileges.
+  sed -e '/^\\restrict [a-zA-Z0-9][a-zA-Z0-9]*$/d' -e '/^\\unrestrict [a-zA-Z0-9][a-zA-Z0-9]*$/d' "$1.raw" > "$1"
+}
+rls() {
+  pg <<'SQL'
+SELECT jsonb_build_object(
+ 'tables', coalesce((SELECT jsonb_agg(jsonb_build_array(n.nspname,c.relname,c.relrowsecurity,c.relforcerowsecurity)
+    ORDER BY n.nspname,c.relname)
+    FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE c.relkind IN ('r','p') AND n.nspname NOT IN ('pg_catalog','information_schema')
+      AND n.nspname NOT LIKE 'pg_toast%'), '[]'::jsonb),
+ 'policies', coalesce((SELECT jsonb_agg(to_jsonb(p) ORDER BY schemaname,tablename,policyname)
+    FROM pg_policies p), '[]'::jsonb)
+);
+SQL
+}
+
+stage StartRestoreServer
+start_cluster full
+stage RestoreRoles
+pg -f /backup/roles-reference.sql >/dev/null
+stage RestoreArchive
+pg_restore -w --exit-on-error --single-transaction --dbname=postgres /backup/db-full.dump
+printf 'ARCHIVE:ok\n'
+stage ReadRestoredInventory
+inventory > actual.json
+stage DumpRestoredSchema
+schema full-schema
+rls > full-rls
+pg_ctl -D full -m fast -w stop >/dev/null
+rm -rf full
+
+stage StartReferenceServer
+start_cluster reference
+stage RestoreReferenceSchema
+pg -f /backup/roles-reference.sql >/dev/null
+pg --single-transaction -f /backup/schema-reference.sql >/dev/null
+stage CompareSchemaAndRls
+schema reference-schema
+rls > reference-rls
+if cmp -s full-schema reference-schema; then printf 'SCHEMA:true\n'; else printf 'SCHEMA:false\n'; fi
+if cmp -s full-rls reference-rls; then printf 'RLS:true\n'; else printf 'RLS:false\n'; fi
+# Inventory is parsed by the wrapper and filtered before emission to the user.
+printf 'INVENTORY:'
+cat actual.json
+pg_ctl -D reference -m fast -w stop >/dev/null
+stage Complete
+'@
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText((Join-Path $work 'verify.sh'), ($runner -replace "`r`n", "`n"), $utf8)
+
+    $result.Stage = 'RunIsolatedContainer'
+    $argsDocker = @('run', '--rm', '--pull=never', '--name', $container,
+        '--network=none', '--log-driver=none', '--cap-drop=ALL', '--security-opt=no-new-privileges',
+        '--user', 'postgres', '--mount', "type=bind,source=$($backup.FullName),target=/backup,readonly",
+        '--mount', "type=bind,source=$work,target=/verify,readonly", '--entrypoint', 'sh')
+    $containerInvoked = $true
+    $output = @(& $docker @argsDocker $imageId /verify/verify.sh $major @extensions 2>$null)
+    $dockerExit = $LASTEXITCODE
+
+    $stages = @('ServerMajorMismatch', 'ImageExtensionsMissing', 'StartRestoreServer', 'RestoreRoles', 'RestoreArchive',
+        'ReadRestoredInventory', 'DumpRestoredSchema', 'StartReferenceServer', 'RestoreReferenceSchema',
+        'CompareSchemaAndRls', 'Complete')
+    $missing = @()
+    foreach ($line in $output) {
+        if ($line -cmatch '^STAGE:([A-Za-z]+)$' -and $Matches[1] -cin $stages) {
+            $result.Stage = $Matches[1]
+        } elseif ($line -ceq 'ARCHIVE:ok') {
+            $result.ArchiveRestoredWithoutErrors = $true
+        } elseif ($line -cmatch '^SCHEMA:(true|false)$') {
+            $result.SchemaMatches = ($Matches[1] -ceq 'true')
+        } elseif ($line -cmatch '^RLS:(true|false)$') {
+            $result.RlsMatches = ($Matches[1] -ceq 'true')
+        } elseif ($line -cmatch '^MISSING:([a-zA-Z0-9_-]+)$' -and $Matches[1] -cin $extensions) {
+            $missing += $Matches[1]
+        } elseif ($line.StartsWith('INVENTORY:', [StringComparison]::Ordinal)) {
+            $restored = $line.Substring(10) | ConvertFrom-Json
+        }
+    }
+    if ($missing.Count) { $result.MissingImageExtensions = $missing }
+    if ($result.Stage -ceq 'RestoreArchive') { $result.ArchiveRestoredWithoutErrors = $false }
+    if ($dockerExit -ne 0 -or $result.Stage -cne 'Complete') { throw 'ISOLATED_RESTORE_STOPPED' }
+
+    $result.Stage = 'CompareInventory'
+    $counts = [ordered]@{}
+    foreach ($name in @('regions', 'resorts', 'posts', 'wet_posts', 'auth_users')) {
+        $counts[$name] = $null -ne $restored.$name -and $null -ne $reference.$name -and
+            $reference.$name -eq $restored.$name
+    }
+    $rowHashes = [ordered]@{}
+    foreach ($name in @('regions', 'resorts', 'posts', 'auth_users', 'migration_history',
+            'official_sources', 'official_observations', 'auth_identities')) {
+        $expectedHash = $reference.row_hashes.$name
+        $rowHashes[$name] = ($expectedHash -cmatch '^[a-f0-9]{32}$' -and $expectedHash -ceq $restored.row_hashes.$name)
+    }
+    $result.CountsMatch = $counts
+    $result.RowHashesMatch = $rowHashes
+    $result.KurodakeMasterMatches = ($restored.kurodake_master_ok -eq $true)
+    $result.ExtensionsMatch = (($reference.extensions | ConvertTo-Json -Depth 10 -Compress) -ceq
+        ($restored.extensions | ConvertTo-Json -Depth 10 -Compress))
+    $result.EventTriggersMatch = (($reference.event_triggers | ConvertTo-Json -Depth 10 -Compress) -ceq
+        ($restored.event_triggers | ConvertTo-Json -Depth 10 -Compress))
+    if ($false -in $counts.Values -or $false -in $rowHashes.Values -or
+        -not ($result.ArchiveRestoredWithoutErrors -and $result.SchemaMatches -and $result.RlsMatches -and
+              $result.KurodakeMasterMatches -and $result.ExtensionsMatch -and $result.EventTriggersMatch)) {
+        throw 'RESTORED_INVENTORY_OR_SCHEMA_MISMATCH'
+    }
+    $result.Status = 'PASSED'
+    $result.Stage = 'Complete'
+    $exitCode = 0
+} catch {
+    $safeCodes = @('DOCKER_LINUX_REQUIRED','LOCAL_DOCKER_REQUIRED','LOCAL_BACKUP_PATH_REQUIRED','COMPLETED_BACKUP_NOT_FOUND',
+        'INVALID_BACKUP_FILE','UNEXPECTED_BACKUP_SOURCE','INVALID_HASH_LIST','BACKUP_CHECKSUM_MISMATCH',
+        'BACKUP_INVENTORY_MISMATCH','INVALID_LOCAL_IMAGE','LOCAL_IMAGE_NOT_FOUND','INVALID_EXTENSION_NAME',
+        'LOCAL_TEMP_PATH_REQUIRED','ISOLATED_RESTORE_STOPPED','RESTORED_INVENTORY_OR_SCHEMA_MISMATCH')
+    $result.ErrorCode = 'LOCAL_OPERATION_FAILED'
+    if ($_.Exception.Message -cin $safeCodes) { $result.ErrorCode = $_.Exception.Message }
+} finally {
+    if ($containerInvoked) {
+        & $docker rm -f -v $container 2>$null | Out-Null
+    }
+    if ($work -and (Test-Path -LiteralPath $work)) {
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$result | ConvertTo-Json -Depth 8
+exit $exitCode
