@@ -224,7 +224,20 @@ check_step() {
     /^Command was: CREATE (VIEW|MATERIALIZED VIEW)/ { kind="CreateView" }
     /^Command was: CREATE (FUNCTION|PROCEDURE|OR REPLACE FUNCTION)/ { kind="CreateRoutine" }
     /^Command was: (GRANT|REVOKE|ALTER DEFAULT PRIVILEGES)/ { kind="Privileges" }
-    /^Command was: ALTER [A-Z ]+.*OWNER TO/ { kind="Ownership" }
+    /^Command was: ALTER [A-Z ]+.*OWNER TO/ {
+      kind="Ownership"
+      if ($0 ~ /^Command was: ALTER EVENT TRIGGER /) owner_type="EventTrigger"
+      else if ($0 ~ /^Command was: ALTER FOREIGN DATA WRAPPER /) owner_type="ForeignDataWrapper"
+      else if ($0 ~ /^Command was: ALTER SUBSCRIPTION /) owner_type="Subscription"
+      else if ($0 ~ /^Command was: ALTER (TABLE|FOREIGN TABLE|VIEW|MATERIALIZED VIEW) /) owner_type="Relation"
+      else if ($0 ~ /^Command was: ALTER (FUNCTION|PROCEDURE|AGGREGATE) /) owner_type="Routine"
+      else if ($0 ~ /^Command was: ALTER SCHEMA /) owner_type="Schema"
+    }
+    /owner of (an?|the) (event trigger|foreign-data wrapper|foreign data wrapper|subscription).*must be a superuser/ {
+      owner_reason="OwnerMustBeSuperuser"
+    }
+    /must be able to SET ROLE/ { owner_reason="SetRoleRequired" }
+    /must be owner of/ { owner_reason="ExecutorMustOwnObject" }
     /^Command was: (COPY|INSERT INTO)/ { kind="LoadData" }
     /^pg_restore: error: COPY failed/ { kind="LoadData" }
     /^Command was: SET/ { kind="SessionSetting" }
@@ -239,6 +252,8 @@ check_step() {
       if (kind != "") print "CHECK_KIND:" kind
       if (client != "") print "CHECK_CLIENT:" client
       if (line != "") print "CHECK_LINE:" line
+      if (owner_type != "") print "OWNERSHIP_TYPE:" owner_type
+      if (owner_reason != "") print "OWNERSHIP_REASON:" owner_reason
     }' step-error >&3
   return "$failure"
 }
@@ -307,6 +322,41 @@ SELECT jsonb_build_object(
 );
 SQL
 }
+find_restricted_owners() {
+  # Use only the matching archive TOC entries, not strings in arbitrary function bodies.
+  awk '/^[0-9]+; [0-9]+ [0-9]+ (EVENT TRIGGER|FOREIGN DATA WRAPPER) - /' \
+    archive-catalog > restricted-ownership.toc || return
+  pg_restore --schema-only --use-list=restricted-ownership.toc --file=restricted-ownership.sql \
+    /tmp/snownow-input/db-full.dump || return
+  sed -nE 's/^ALTER (EVENT TRIGGER|FOREIGN DATA WRAPPER) ("([^"]|"")*"|[^ ]+) OWNER TO (.*);$/\4/p' \
+    restricted-ownership.sql | sort -u > restricted-owners
+}
+init_owner_permissions() {
+  role_catalog > roles-baseline || return
+  : > elevate-owners.sql
+  : > revert-owners.sql
+  while IFS= read -r owner; do
+    target=$(pg -v "owner=$owner" <<'SQL'
+WITH candidate AS (SELECT pg_catalog.parse_ident(:'owner') AS parts)
+SELECT pg_catalog.format('%I', rolname)
+FROM pg_catalog.pg_roles, candidate
+WHERE cardinality(parts) = 1 AND rolname = parts[1] AND NOT rolsuper;
+SQL
+    ) || return
+    if [ -n "$target" ]; then
+      printf 'ALTER ROLE %s SUPERUSER;\n' "$target" >> elevate-owners.sql
+      printf 'ALTER ROLE %s NOSUPERUSER;\n' "$target" >> revert-owners.sql
+    fi
+  done < restricted-owners
+  printf 'OWNERSHIP_ROLES:%s\n' "$(awk 'END {print NR + 0}' elevate-owners.sql)" >&3
+  pg --single-transaction -f elevate-owners.sql >/dev/null
+}
+restore_owner_permissions() {
+  pg --single-transaction -f revert-owners.sql >/dev/null || return
+  role_catalog > roles-after-ownership || return
+  cmp -s roles-baseline roles-after-ownership || return
+  printf 'OWNERSHIP_ROLES_RESTORED:true\n' >&3
+}
 inventory() {
   pg -f /tmp/snownow-input/manifest.sql
 }
@@ -339,9 +389,14 @@ sed -nE 's/^;[[:space:]]*Dumped from database version: ([0-9]+\.[0-9]+)([[:space
   s/^;[[:space:]]*Dumped by pg_dump version: ([0-9]+\.[0-9]+)([[:space:]].*)?$/ARCHIVE_CLIENT:\1/p' archive-catalog
 stage RestoreRoles
 restore_roles
+stage PrepareArchiveOwnership
+check_step find_restricted_owners
+check_step init_owner_permissions
 stage RestoreArchive
 check_step pg_restore -w --verbose --exit-on-error --single-transaction --dbname=postgres /tmp/snownow-input/db-full.dump
 printf 'ARCHIVE:ok\n'
+stage RestoreArchiveRolePrivileges
+check_step restore_owner_permissions
 stage ReadRestoredInventory
 check_step inventory > actual.json
 stage DumpRestoredSchema
@@ -356,8 +411,12 @@ stage StartReferenceServer
 check_step start_cluster reference
 stage RestoreReferenceRoles
 restore_roles
+stage PrepareReferenceOwnership
+check_step init_owner_permissions
 stage RestoreReferenceSchema
 check_step pg --single-transaction -v VERBOSITY=verbose -f /tmp/snownow-input/schema-reference.sql >/dev/null
+stage RestoreReferenceRolePrivileges
+check_step restore_owner_permissions
 stage CompareSchemaAndRls
 check_step schema reference-schema
 check_step rls > reference-rls
@@ -463,12 +522,13 @@ stage Complete
     $dockerExit = $LASTEXITCODE
 
     $stages = @('VerifyStagedInputs', 'ServerMajorMismatch', 'ImageExtensionsMissing', 'IdentifyBootstrapRole', 'StartRestoreServer', 'RestoreRoles',
-        'CheckExtensionVersions', 'ReadArchiveCatalog', 'RestoreArchive', 'ReadRestoredInventory', 'DumpRestoredSchema', 'InspectRestoredRls', 'StartReferenceServer', 'RestoreReferenceRoles',
-        'RestoreReferenceSchema', 'CompareSchemaAndRls', 'Complete')
+        'CheckExtensionVersions', 'ReadArchiveCatalog', 'PrepareArchiveOwnership', 'RestoreArchive', 'RestoreArchiveRolePrivileges', 'ReadRestoredInventory', 'DumpRestoredSchema', 'InspectRestoredRls', 'StartReferenceServer', 'RestoreReferenceRoles',
+        'PrepareReferenceOwnership', 'RestoreReferenceSchema', 'RestoreReferenceRolePrivileges', 'CompareSchemaAndRls', 'Complete')
     $missing = @()
     foreach ($line in $output) {
         if ($line -cmatch '^STAGE:([A-Za-z]+)$' -and $Matches[1] -cin $stages) {
             $result.Stage = $Matches[1]
+            if ($result.Stage -ceq 'PrepareReferenceOwnership') { $result.RolePrivilegesRestored = $false }
         } elseif ($line -ceq 'STAGED_OK:true') {
             $result.StagedInputChecksumsMatch = $true
         } elseif ($line -cmatch '^STAGED_UNREADABLE:([a-z.-]+)$' -and $Matches[1] -cin $restoreInputs) {
@@ -499,6 +559,14 @@ stage Complete
             $result.RolePsqlVersion = $Matches[1]
         } elseif ($line -cmatch '^ROLE_LINE:([0-9]{1,9})$') {
             $result.RoleSqlLine = [int]$Matches[1]
+        } elseif ($line -cmatch '^OWNERSHIP_ROLES:([0-9]{1,9})$') {
+            $result.TemporaryOwnershipRoleCount = [int]$Matches[1]
+        } elseif ($line -ceq 'OWNERSHIP_ROLES_RESTORED:true') {
+            $result.RolePrivilegesRestored = $true
+        } elseif ($line -cmatch '^OWNERSHIP_TYPE:(EventTrigger|ForeignDataWrapper|Subscription|Relation|Routine|Schema)$') {
+            $result.FailureOwnershipType = $Matches[1]
+        } elseif ($line -cmatch '^OWNERSHIP_REASON:(OwnerMustBeSuperuser|SetRoleRequired|ExecutorMustOwnObject)$') {
+            $result.FailureOwnershipReason = $Matches[1]
         } elseif ($line -cmatch '^CHECK_EXIT:([0-9]{1,3})$') {
             $result.FailureExitCode = [int]$Matches[1]
         } elseif ($line -cmatch '^CHECK_SQLSTATE:([0-9A-Z]{5})$') {
@@ -547,7 +615,7 @@ stage Complete
     $result.EventTriggersMatch = (($reference.event_triggers | ConvertTo-Json -Depth 10 -Compress) -ceq
         ($restored.event_triggers | ConvertTo-Json -Depth 10 -Compress))
     if ($false -in $counts.Values -or $false -in $rowHashes.Values -or
-        -not ($result.StagedInputChecksumsMatch -and $result.ArchiveRestoredWithoutErrors -and $result.SchemaMatches -and $result.RlsMatches -and $result.RoleCatalogMatches -and
+        -not ($result.StagedInputChecksumsMatch -and $result.ArchiveRestoredWithoutErrors -and $result.SchemaMatches -and $result.RlsMatches -and $result.RoleCatalogMatches -and $result.RolePrivilegesRestored -and
               $result.KurodakeMasterMatches -and $result.ExtensionsMatch -and $result.EventTriggersMatch)) {
         throw 'RESTORED_INVENTORY_OR_SCHEMA_MISMATCH'
     }
