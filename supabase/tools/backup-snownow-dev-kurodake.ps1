@@ -1,4 +1,7 @@
 # Windows PowerShell 5.1. Only remote reads; never restores or migrates.
+[CmdletBinding()]
+param([switch]$CheckExistingBackup, [string]$BackupRoot)
+
 & {
     $ErrorActionPreference = 'Stop'
     $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -10,11 +13,19 @@
         if (-not (Get-Command docker.exe -ErrorAction SilentlyContinue)) {
             throw 'Docker CLI not found. Open a new PowerShell window.'
         }
+        if ($CheckExistingBackup) {
+            $endpoint = $env:DOCKER_HOST
+            if ($env:DOCKER_CONTEXT -or -not $endpoint) {
+                $endpoint = & docker.exe context inspect --format '{{.Endpoints.docker.Host}}' 2>$null
+                if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect Docker context.' }
+            }
+            if ($endpoint -cnotmatch '^npipe:/{4}\.(/|\\)pipe(/|\\)') { throw 'Local Docker Desktop is required.' }
+        }
         $os = & docker.exe info --format '{{.OSType}}' 2>$null
         if ($LASTEXITCODE -ne 0 -or "$os".Trim() -ne 'linux') {
             throw 'Start Docker Desktop in Linux containers mode.'
         }
-        if ((Read-Host 'Open the snownow-dev Dashboard; type snownow-dev to confirm') -cne 'snownow-dev') {
+        if (-not $CheckExistingBackup -and (Read-Host 'Open the snownow-dev Dashboard; type snownow-dev to confirm') -cne 'snownow-dev') {
             throw 'Cancelled before any DB connection.'
         }
         $ref = 'viidjrhaoxcvunbfdbni'
@@ -25,17 +36,54 @@
         if ($dbHost -cnotmatch '^[a-z0-9-]+\.pooler\.supabase\.com$') {
             throw 'Use the Session pooler hostname only; no URL, password or port.'
         }
-        $cert = (Read-Host 'Full path to the Supabase CA certificate downloaded from snownow-dev').Trim().Trim('"')
+        $defaultRoot = Join-Path $env:USERPROFILE 'SNOWVIKING-private-backups'
+        if ($BackupRoot) { $root = $BackupRoot }
+        elseif ($CheckExistingBackup) { $root = $defaultRoot }
+        else { $root = Read-Host "Backup parent folder; Enter = $defaultRoot" }
+        if ([string]::IsNullOrWhiteSpace($root)) { $root = $defaultRoot }
+        $root = [IO.Path]::GetFullPath($root.Trim().Trim('"'))
+        if ($root.Contains(',') -or $root.StartsWith('\\')) { throw 'Use a local folder without commas.' }
+        $prefix = 'dev-'
+        if ($CheckExistingBackup) {
+            $prefix = 'check-'
+            for ($parent = Get-Item -LiteralPath $root; $parent; $parent = $parent.Parent) {
+                if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Use a local backup folder.' }
+            }
+            $existing = Get-ChildItem -LiteralPath $root -Directory -Filter 'dev-*' |
+                Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                    (Test-Path -LiteralPath (Join-Path $_.FullName 'SUCCESS-summary.json') -PathType Leaf) } |
+                Sort-Object Name -Descending | Select-Object -First 1
+            if (-not $existing) { throw 'Completed backup not found.' }
+            $summary = Get-Content -LiteralPath (Join-Path $existing.FullName 'SUCCESS-summary.json') -Encoding UTF8 -Raw |
+                ConvertFrom-Json
+            if ($summary.status -cne 'ACQUIRED_NOT_RESTORE_TESTED' -or $summary.project_ref -cne $ref -or
+                $summary.kurodake_master_ok -ne $true -or $summary.image_id -cnotmatch '^sha256:[a-f0-9]{64}$') {
+                throw 'Backup project or client image mismatch.'
+            }
+            $digests = Get-Content -LiteralPath (Join-Path $existing.FullName 'SHA256SUMS.txt') -Encoding UTF8
+            foreach ($name in @('before.json','after.json','schema-reference.sql','roles-reference.sql','root.crt')) {
+                $item = Get-Item -LiteralPath (Join-Path $existing.FullName $name)
+                if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    throw 'Invalid backup input.'
+                }
+                $actual = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash
+                if ("$actual  $name" -notin $digests) { throw 'Backup integrity check failed.' }
+            }
+            if ((Get-FileHash -LiteralPath (Join-Path $existing.FullName 'before.json')).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $existing.FullName 'after.json')).Hash) {
+                throw 'Backup inventory snapshots differ.'
+            }
+            $baseline = Get-Content -LiteralPath (Join-Path $existing.FullName 'after.json') -Encoding UTF8 -Raw |
+                ConvertFrom-Json
+            $cert = Join-Path $existing.FullName 'root.crt'
+        } else {
+            $cert = (Read-Host 'Full path to the Supabase CA certificate downloaded from snownow-dev').Trim().Trim('"')
+        }
         if (-not (Test-Path -LiteralPath $cert -PathType Leaf)) { throw 'Certificate file not found.' }
         if ([IO.File]::ReadAllText($cert) -notmatch '-----BEGIN CERTIFICATE-----') {
             throw 'A PEM format CA certificate is required.'
         }
-        $defaultRoot = Join-Path $env:USERPROFILE 'SNOWVIKING-private-backups'
-        $root = Read-Host "Backup parent folder; Enter = $defaultRoot"
-        if ([string]::IsNullOrWhiteSpace($root)) { $root = $defaultRoot }
-        $root = [IO.Path]::GetFullPath($root.Trim().Trim('"'))
-        if ($root.Contains(',') -or $root.StartsWith('\\')) { throw 'Use a local folder without commas.' }
-        $leaf = 'dev-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
+        $leaf = $prefix + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
         $folder = Join-Path $root $leaf
         New-Item -ItemType Directory -Path $folder | Out-Null
         $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -103,6 +151,23 @@ if [ "$server_major" != "$client_major" ]; then exit 42; fi
 psql -X -qAt -v ON_ERROR_STOP=1 -w -f /backup/manifest.sql -o /backup/before.json
 '@
         [IO.File]::WriteAllText((Join-Path $folder 'probe.sh'), ($runner -replace "`r`n","`n"), $utf8)
+        if ($CheckExistingBackup) {
+            $schemaRunner = @'
+#!/bin/sh
+set -eu
+umask 077
+exec 2>>/backup/private.log
+IFS= read -r secret64
+PGPASSWORD=$(printf '%s' "$secret64" | tr -d '\r' | base64 -d)
+unset secret64
+export PGPASSWORD
+pg_dump -w --schema-only --format=custom --lock-wait-timeout=5s --file=/backup/current-schema.archive
+pg_restore --schema-only --file=/backup/current-schema.sql /backup/current-schema.archive
+pg_dumpall -w --database=postgres --roles-only --no-role-passwords --file=/backup/current-roles.sql
+psql -X -qAt -v ON_ERROR_STOP=1 -w -f /backup/manifest.sql -o /backup/after.json
+'@
+            [IO.File]::WriteAllText((Join-Path $folder 'schema.sh'), ($schemaRunner -replace "`r`n","`n"), $utf8)
+        }
         $backupRunner = @'
 #!/bin/sh
 set -eu
@@ -133,8 +198,13 @@ cmp -s /backup/before.json /backup/after.json
             if ($secretBytes) { [Array]::Clear($secretBytes,0,$secretBytes.Length) }
         }
         $image = 'postgres:17-alpine'
+        $pullPolicy = 'missing'
+        if ($CheckExistingBackup) {
+            $image = $summary.image_id
+            $pullPolicy = 'never'
+        }
         $dockerBase = @(
-            'run','--rm','-i','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges',
+            'run','--rm','-i',"--pull=$pullPolicy",'--read-only','--cap-drop=ALL','--security-opt=no-new-privileges',
             '--tmpfs','/tmp:rw,noexec,nosuid,size=16m',
             '--mount',"type=bind,source=$folder,target=/backup",
             '-e',"PGHOST=$dbHost",'-e',"PGUSER=postgres.$ref",'-e','PGPORT=5432',
@@ -145,7 +215,7 @@ cmp -s /backup/before.json /backup/after.json
         )
         $secret64 | & docker.exe @dockerBase $image /backup/probe.sh
         $code = $LASTEXITCODE
-        if ($code -eq 42) {
+        if ($code -eq 42 -and -not $CheckExistingBackup) {
             $major = [IO.File]::ReadAllText((Join-Path $folder 'server-major.txt')).Trim()
             if ($major -notmatch '^(14|15|16|17|18)$') { throw 'Server major version needs a reviewed client image.' }
             $image = "postgres:${major}-alpine"
@@ -164,6 +234,51 @@ cmp -s /backup/before.json /backup/after.json
                 Id26NameMatches = $checks.id_26_name_matches
             } | ConvertTo-Json -Compress
             throw 'Source does not match the reviewed snownow-dev project and Kurodake master. Stopped before dump.'
+        }
+        if ($CheckExistingBackup) {
+            $secret64 | & docker.exe @dockerBase $image /backup/schema.sh
+            if ($LASTEXITCODE -ne 0) { throw 'Read-only schema inventory failed.' }
+            $afterPath = Join-Path $folder 'after.json'
+            $stable = (Get-FileHash -LiteralPath (Join-Path $folder 'before.json')).Hash -eq
+                (Get-FileHash -LiteralPath $afterPath).Hash
+            $countsChanged = @('regions','resorts','posts','wet_posts','auth_users' | Where-Object {
+                $null -eq $before.$_ -or $null -eq $baseline.$_ -or $before.$_ -ne $baseline.$_
+            })
+            $rowsChanged = @('regions','resorts','posts','auth_users','migration_history','official_sources',
+                'official_observations','auth_identities' | Where-Object {
+                $before.row_hashes.$_ -cnotmatch '^[a-f0-9]{32}$' -or
+                    $before.row_hashes.$_ -cne $baseline.row_hashes.$_
+            })
+            $extensionsMatch = ($before.extensions | ConvertTo-Json -Compress -Depth 10) -ceq
+                ($baseline.extensions | ConvertTo-Json -Compress -Depth 10)
+            $eventTriggersMatch = ($before.event_triggers | ConvertTo-Json -Compress -Depth 10) -ceq
+                ($baseline.event_triggers | ConvertTo-Json -Compress -Depth 10)
+            # Exclude only random psql tokens and the recorded tool/server headers.
+            $archiveMetadata = '(?m)^(?:\\(?:un)?restrict [A-Za-z0-9]+|-- Dumped (?:from database version|by pg_dump version):[^\r\n]*)\r?$'
+            $original = [IO.File]::ReadAllText((Join-Path $existing.FullName 'schema-reference.sql')) -creplace $archiveMetadata, ''
+            $current = [IO.File]::ReadAllText((Join-Path $folder 'current-schema.sql')) -creplace $archiveMetadata, ''
+            $schemaMatches = ($original -creplace "`r`n","`n") -ceq ($current -creplace "`r`n","`n")
+            $originalRoles = [IO.File]::ReadAllText((Join-Path $existing.FullName 'roles-reference.sql')) -creplace $archiveMetadata, ''
+            $currentRoles = [IO.File]::ReadAllText((Join-Path $folder 'current-roles.sql')) -creplace $archiveMetadata, ''
+            $rolesMatch = ($originalRoles -creplace "`r`n","`n") -ceq ($currentRoles -creplace "`r`n","`n")
+            $serverVersionChanged = $before.server_version -cne $baseline.server_version
+            $status = 'CHECKED_NO_DRIFT_IN_VERIFIED_SCOPE'
+            if (-not $stable) { $status = 'LIVE_INVENTORY_CHANGED_DURING_CHECK' }
+            elseif ($countsChanged.Count -or $rowsChanged.Count -or $serverVersionChanged -or -not ($extensionsMatch -and $eventTriggersMatch -and $schemaMatches -and $rolesMatch)) {
+                $status = 'DRIFT_DETECTED'
+            }
+            [ordered]@{
+                Status = $status
+                KurodakeMasterMatches = $true
+                CountsChanged = $countsChanged
+                RowHashesChanged = $rowsChanged
+                SchemaMatches = $schemaMatches
+                RolesMatch = $rolesMatch
+                ExtensionsMatch = $extensionsMatch
+                EventTriggersMatch = $eventTriggersMatch
+                ServerVersionChanged = $serverVersionChanged
+            } | ConvertTo-Json -Depth 4
+            return
         }
         $secret64 | & docker.exe @dockerBase $image /backup/backup.sh
         if ($LASTEXITCODE -ne 0) { throw 'Backup, archive inspection, or before/after inventory comparison failed.' }
@@ -194,12 +309,16 @@ cmp -s /backup/before.json /backup/after.json
         "Saved locally: $folder"
         'Share only SUCCESS-summary.json contents; never share the dump, SQL, or private.log.'
     } catch {
-        'BACKUP NOT COMPLETE. No restore or migration was run.'
+        if ($CheckExistingBackup) { 'READ-ONLY COMPARISON NOT COMPLETE.' }
+        else { 'BACKUP NOT COMPLETE. No restore or migration was run.' }
         $_.Exception.Message
-        if ($folder) { "Partial files retained privately: $folder" }
+        if ($folder -and -not $CheckExistingBackup) { "Partial files retained privately: $folder" }
         throw "Backup not complete. No restore or migration was run."
     } finally {
         $secret64 = $null
         if ($secret) { $secret.Dispose() }
+        if ($CheckExistingBackup -and $folder -and (Test-Path -LiteralPath $folder)) {
+            Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 }
