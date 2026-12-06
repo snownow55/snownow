@@ -204,7 +204,7 @@ async function readResponse(response: Response, format: FacilityFormat): Promise
   }
 }
 
-async function collect(source: CollectorSource, adapter: ReturnType<typeof facilityAdapter>, request: typeof fetch, now: () => Date, timeoutMs: number, requirePublished = false) {
+async function collect(source: CollectorSource, adapter: ReturnType<typeof facilityAdapter>, request: typeof fetch, now: () => Date, timeoutMs: number) {
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     const format = adapter?.format ?? "json";
@@ -215,7 +215,7 @@ async function collect(source: CollectorSource, adapter: ReturnType<typeof facil
     const fetched = now();
     let feed: unknown = data;
     if (adapter) {
-      try { feed = adapter.parse(data, fetched, requirePublished); } catch { return invalid(); }
+      try { feed = adapter.parse(data, fetched); } catch { return invalid(); }
     }
     const observation = normalizeJsonObservation(feed, source, fetched);
     const reference = adapter?.format === "rss" && object(feed).reference_url;
@@ -230,8 +230,8 @@ async function collect(source: CollectorSource, adapter: ReturnType<typeof facil
 export async function collectOfficialConditions(
   approvals: readonly Approval[],
   repository: CollectionStore,
-  { request = fetch, now = () => new Date(), timeoutMs = 8_000, requirePublished = false }: {
-    request?: typeof fetch; now?: () => Date; timeoutMs?: number; requirePublished?: boolean;
+  { request = fetch, now = () => new Date(), timeoutMs = 8_000 }: {
+    request?: typeof fetch; now?: () => Date; timeoutMs?: number;
   } = {},
 ): Promise<CollectionResult[]> {
   const results: CollectionResult[] = [];
@@ -246,7 +246,7 @@ export async function collectOfficialConditions(
         results.push({ id, result: "skipped" });
         continue;
       }
-      const observation = await collect(source, adapter, request, now, timeoutMs, requirePublished);
+      const observation = await collect(source, adapter, request, now, timeoutMs);
       const result = await repository.store(source, observation);
       results.push({ id, result, ...(observation.failure_code ? { failure: observation.failure_code } : {}) });
     } catch {

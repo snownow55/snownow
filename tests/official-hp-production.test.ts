@@ -9,7 +9,7 @@ const env = {
   OFFICIAL_HP_PRODUCTION_APPROVED: "true",
   OFFICIAL_SUPABASE_URL: "https://rtgqyctqjfoercdymssd.supabase.co",
   OFFICIAL_SUPABASE_SERVICE_KEY: "sb_secret_fixture",
-  OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 30: mountUrl }),
+  OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 3: mountUrl }),
 };
 const fetched = new Date("2026-12-06T09:35:00Z");
 
@@ -17,18 +17,20 @@ test("production HP rejects development, disabled approval, multiple sources and
   assert.throws(() => productionHpConfiguration({ ...env, OFFICIAL_HP_PRODUCTION_APPROVED: "false" }, "mount-racey"), /NOT_APPROVED/);
   assert.throws(() => productionHpConfiguration({ ...env, OFFICIAL_SUPABASE_URL: "https://viidjrhaoxcvunbfdbni.supabase.co/" }, "mount-racey"), /PROJECT_MISMATCH/);
   assert.throws(() => productionHpConfiguration({ ...env, OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 1: mountUrl }) }, "mount-racey"), /SINGLE_SOURCE/);
-  assert.throws(() => productionHpConfiguration({ ...env, OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 30: mountUrl, 31: kurodakeUrl }) }, "mount-racey"), /SINGLE_SOURCE/);
+  assert.throws(() => productionHpConfiguration({ ...env, OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 3: mountUrl, 2: kurodakeUrl }) }, "mount-racey"), /SINGLE_SOURCE/);
   assert.throws(() => productionHpConfiguration(env, "kurodake"), /SINGLE_SOURCE/);
+  assert.throws(() => productionHpConfiguration({ ...env, OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 2: mountUrl }) }, "mount-racey"), /SINGLE_SOURCE/);
 });
 
 async function exercise(facility: "mount-racey" | "kurodake", body: string, resortId?: number) {
   const url = facility === "mount-racey" ? mountUrl : kurodakeUrl;
-  const config = productionHpConfiguration({ ...env, OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 30: url }) }, facility);
+  const sourceId = facility === "mount-racey" ? 3 : 2;
+  const config = productionHpConfiguration({ ...env, OFFICIAL_APPROVED_SOURCES: JSON.stringify({ [sourceId]: url }) }, facility);
   const rows: Parameters<CollectionStore["store"]>[1][] = [];
   let calls = 0;
   const result = await collectProductionHp(config, {
     async loadSource() {
-      return { id: 30, resort_id: resortId ?? config.target.resortId, resort_name: config.adapter.resortName,
+      return { id: sourceId, resort_id: resortId ?? config.target.resortId, resort_name: config.adapter.resortName,
         source_url: url, adapter_key: config.target.key, enabled: true, access_permission: "allowed", publication_permission: "allowed" };
     },
     async store(_, row) { rows.push(row); return "saved"; },

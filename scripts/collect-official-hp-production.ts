@@ -6,8 +6,8 @@ import { facilityAdapter } from "../lib/official-facility-adapters.ts";
 const projectRef = "rtgqyctqjfoercdymssd";
 const productionOrigin = "https://" + projectRef + ".supabase.co";
 const targets = {
-  kurodake: { resortId: 26, key: "kurodake-html", requirePublished: true },
-  "mount-racey": { resortId: 4, key: "mount-racey-html", requirePublished: false },
+  kurodake: { resortId: 26, sourceId: 2, key: "kurodake-published-html", requirePublished: true },
+  "mount-racey": { resortId: 4, sourceId: 3, key: "mount-racey-html", requirePublished: false },
 } as const;
 
 export function productionHpConfiguration(env: Readonly<Record<string, string | undefined>>, facility: string) {
@@ -25,7 +25,7 @@ export function productionHpConfiguration(env: Readonly<Record<string, string | 
   const target = targets[facility];
   const adapter = facilityAdapter(target.key);
   const approved = parseSourceApprovals(env.OFFICIAL_APPROVED_SOURCES ?? "");
-  if (!adapter || approved.length !== 1 || approved[0].url !== adapter.url || approved[0].id === 1) {
+  if (!adapter || approved.length !== 1 || approved[0].url !== adapter.url || approved[0].id !== target.sourceId) {
     throw new Error("HP_PRODUCTION_SINGLE_SOURCE_REQUIRED");
   }
   return { target, adapter, key, approval: approved[0] };
@@ -40,7 +40,7 @@ export async function collectProductionHp(
   const [result] = await collectOfficialConditions([approval], {
     async loadSource(id) {
       const row = await store.loadSource(id);
-      return row?.resort_id === target.resortId && row.resort_name === adapter.resortName
+      return row?.id === target.sourceId && row.resort_id === target.resortId && row.resort_name === adapter.resortName
         && row.adapter_key === target.key && row.source_url === adapter.url ? row : null;
     },
     async store(source, observation) {
@@ -50,7 +50,7 @@ export async function collectProductionHp(
       }
       return store.store(source, observation);
     },
-  }, { ...options, requirePublished: target.requirePublished });
+  }, options);
   return withheld ? { id: approval.id, result: "withheld" as const } : result;
 }
 

@@ -8,7 +8,7 @@ type Adapter = {
   resortName: string;
   url: string;
   format: FacilityFormat;
-  parse(body: unknown, fetched: Date, requirePublished?: boolean): Record<string, unknown>;
+  parse(body: unknown, fetched: Date): Record<string, unknown>;
 };
 const labels = {
   snowfall_24h: /^(?:24時間(?:降雪量?|積雪量)|SNOW LAST 24h|24h(?:降雪量?)?)\s*[:：]?\s*/i,
@@ -305,8 +305,18 @@ const kitanaganuma = "https://ski-kitanaganuma.com/feed/";
 const horotachi = "https://www.horotachi-horokanai.com/blog-feed.xml";
 const { snowfall_24h, new_snow, snow_depth, temperature, snow_quality } = labels;
 const four = { snowfall_24h, snow_depth, temperature, snow_quality };
+const kurodakeAdapter: Adapter = {
+  resortName: "大雪山黒岳スキー場",
+  url: "https://www.rinyu.co.jp/kurodake/",
+  format: "html",
+  parse: kurodake,
+};
 const adapters = new Map<string, Adapter>([
-  ["kurodake-html", { resortName: "大雪山黒岳スキー場", url: "https://www.rinyu.co.jp/kurodake/", format: "html", parse: kurodake }],
+  ["kurodake-html", kurodakeAdapter],
+  ["kurodake-published-html", {
+    ...kurodakeAdapter,
+    parse: (body, fetched) => kurodake(body, fetched, true),
+  }],
   ["teine-html", html("サッポロテイネ", "https://sapporo-teine.com/snow/gelande-report", /^ゲレンデレポート/, four)],
   ["kiroro-html", html("キロロ", "https://www.kiroro.co.jp/ja/dashboard/", /^(?:ゲレンデ情報|ゲレンデコンディション|Snow Report)/i, four)],
   ["onze-html", html("オーンズ", "https://onze.jp/", /^(?:本日の)?営業情報/, { snow_depth, temperature, snow_quality })],

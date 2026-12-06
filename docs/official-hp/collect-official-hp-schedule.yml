@@ -1,0 +1,101 @@
+# Inactive template. Install under .github/workflows only after separate approval.
+name: Collect official HP conditions on schedule
+
+on:
+  schedule:
+    - cron: '35 22 * * *'
+    - cron: '15 23 * * *'
+    - cron: '45 23 * * *'
+    - cron: '0 22 * * *'
+    - cron: '0 23 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  kurodake:
+    if: >-
+      github.repository == 'snownow55/snownow' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'snownow55/snownow/.github/workflows/collect-official-hp-schedule.yml@refs/heads/main' &&
+      github.event_name == 'schedule' && (github.event.schedule == '35 22 * * *' || github.event.schedule == '15 23 * * *' || github.event.schedule == '45 23 * * *')
+    environment: official-production-kurodake
+    concurrency:
+      group: official-production-kurodake
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check facility collection gate
+        id: gate
+        env:
+          HP_ENABLED: ${{ vars.OFFICIAL_HP_SCHEDULE_APPROVED }}
+        run: |
+          if [ "$HP_ENABLED" = 'true' ]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        if: steps.gate.outputs.enabled == 'true'
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Collect Kurodake
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          OFFICIAL_HP_PRODUCTION_APPROVED: ${{ vars.OFFICIAL_HP_PRODUCTION_APPROVED }}
+          OFFICIAL_SUPABASE_URL: ${{ vars.OFFICIAL_SUPABASE_URL }}
+          OFFICIAL_APPROVED_SOURCES: ${{ vars.OFFICIAL_APPROVED_SOURCES }}
+          OFFICIAL_SUPABASE_SERVICE_KEY: ${{ secrets.OFFICIAL_SUPABASE_SERVICE_KEY }}
+        run: node scripts/collect-official-hp-production.ts kurodake
+  mount-racey:
+    if: >-
+      github.repository == 'snownow55/snownow' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'snownow55/snownow/.github/workflows/collect-official-hp-schedule.yml@refs/heads/main' &&
+      github.event_name == 'schedule' && (github.event.schedule == '0 22 * * *' || github.event.schedule == '0 23 * * *' || github.event.schedule == '45 23 * * *')
+    environment: official-production-mount-racey
+    concurrency:
+      group: official-production-mount-racey
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check facility collection gate
+        id: gate
+        env:
+          HP_ENABLED: ${{ vars.OFFICIAL_HP_SCHEDULE_APPROVED }}
+        run: |
+          if [ "$HP_ENABLED" = 'true' ]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        if: steps.gate.outputs.enabled == 'true'
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Collect Mount Racey
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          OFFICIAL_HP_PRODUCTION_APPROVED: ${{ vars.OFFICIAL_HP_PRODUCTION_APPROVED }}
+          OFFICIAL_SUPABASE_URL: ${{ vars.OFFICIAL_SUPABASE_URL }}
+          OFFICIAL_APPROVED_SOURCES: ${{ vars.OFFICIAL_APPROVED_SOURCES }}
+          OFFICIAL_SUPABASE_SERVICE_KEY: ${{ secrets.OFFICIAL_SUPABASE_SERVICE_KEY }}
+        run: node scripts/collect-official-hp-production.ts mount-racey
