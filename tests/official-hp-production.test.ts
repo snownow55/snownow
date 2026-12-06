@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { collectProductionHp, productionHpConfiguration } from "../scripts/collect-official-hp-production.ts";
+import type { CollectionStore } from "../lib/official-collector.ts";
+
+const mountUrl = "https://suntec.yubari-mountracey.com/weather_traffic_test/";
+const kurodakeUrl = "https://www.rinyu.co.jp/kurodake/";
+const env = {
+  OFFICIAL_HP_PRODUCTION_APPROVED: "true",
+  OFFICIAL_SUPABASE_URL: "https://rtgqyctqjfoercdymssd.supabase.co",
+  OFFICIAL_SUPABASE_SERVICE_KEY: "sb_secret_fixture",
+  OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 30: mountUrl }),
+};
+const fetched = new Date("2026-12-06T09:35:00Z");
+
+test("production HP rejects development, disabled approval, multiple sources and Kokusai source 1", () => {
+  assert.throws(() => productionHpConfiguration({ ...env, OFFICIAL_HP_PRODUCTION_APPROVED: "false" }, "mount-racey"), /NOT_APPROVED/);
+  assert.throws(() => productionHpConfiguration({ ...env, OFFICIAL_SUPABASE_URL: "https://viidjrhaoxcvunbfdbni.supabase.co/" }, "mount-racey"), /PROJECT_MISMATCH/);
+  assert.throws(() => productionHpConfiguration({ ...env, OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 1: mountUrl }) }, "mount-racey"), /SINGLE_SOURCE/);
+  assert.throws(() => productionHpConfiguration({ ...env, OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 30: mountUrl, 31: kurodakeUrl }) }, "mount-racey"), /SINGLE_SOURCE/);
+  assert.throws(() => productionHpConfiguration(env, "kurodake"), /SINGLE_SOURCE/);
+});
+
+async function exercise(facility: "mount-racey" | "kurodake", body: string, resortId?: number) {
+  const url = facility === "mount-racey" ? mountUrl : kurodakeUrl;
+  const config = productionHpConfiguration({ ...env, OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 30: url }) }, facility);
+  const rows: Parameters<CollectionStore["store"]>[1][] = [];
+  let calls = 0;
+  const result = await collectProductionHp(config, {
+    async loadSource() {
+      return { id: 30, resort_id: resortId ?? config.target.resortId, resort_name: config.adapter.resortName,
+        source_url: url, adapter_key: config.target.key, enabled: true, access_permission: "allowed", publication_permission: "allowed" };
+    },
+    async store(_, row) { rows.push(row); return "saved"; },
+  }, { now: () => fetched, request: async address => {
+    assert.equal(address, url);
+    calls++;
+    return new Response(body, { headers: { "content-type": "text/html" } });
+  } });
+  return { result, rows, calls };
+}
+
+test("only the production Mount Racey master can store current official data", async () => {
+  const html = '<table class="lift-cond"><caption>2026-12-06 18:14 現在</caption><tr><th>気温</th><td>−2℃</td></tr><tr><th>積雪量</th><td>35 cm</td></tr></table>';
+  const current = await exercise("mount-racey", html);
+  assert.equal(current.result.result, "saved");
+  assert.equal(current.rows[0].snow_depth_cm, 35);
+  assert.equal(current.rows[0].temperature_c, -2);
+  assert.equal(current.rows[0].new_snow_cm, null);
+  assert.equal(current.rows[0].official_snow_quality, null);
+  assert.equal((await exercise("mount-racey", html, 11)).calls, 0);
+  const prior = await exercise("mount-racey", html.replace("2026-12-06", "2026-12-05"));
+  assert.equal(prior.result.result, "withheld");
+  assert.deepEqual(prior.rows, []);
+});
+
+test("Kurodake does not attach the operations publication time to the seasonal reading", async () => {
+  const html = '<h2>本日の運行状況</h2><div>2026年12月6日</div><div>09:00更新</div><h3>天気情報</h3><div>気温：−6℃</div><h3>季節情報</h3><p class="txt">2026/12/6 7時現在<BR>積雪：225㎝</p>';
+  const current = await exercise("kurodake", html);
+  assert.equal(current.rows[0].temperature_c, -6);
+  assert.equal(current.rows[0].published_at, "2026-12-06T00:00:00.000Z");
+  assert.equal(current.rows[0].snow_depth_cm, null);
+  const observedOnly = await exercise("kurodake", html.replace("09:00更新", ""));
+  assert.equal(observedOnly.result.result, "withheld");
+  assert.deepEqual(observedOnly.rows, []);
+});

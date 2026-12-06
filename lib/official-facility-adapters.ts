@@ -1,4 +1,5 @@
 import { japanDate } from "./official-conditions.ts";
+import { inspectMountRaceyConditions } from "./mount-racey-source-preview.ts";
 
 export type FacilityFormat = "html" | "json" | "rss";
 type Field = "new_snow" | "snowfall_24h" | "snow_depth" | "temperature" | "snow_quality";
@@ -7,7 +8,7 @@ type Adapter = {
   resortName: string;
   url: string;
   format: FacilityFormat;
-  parse(body: unknown, fetched: Date): Record<string, unknown>;
+  parse(body: unknown, fetched: Date, requirePublished?: boolean): Record<string, unknown>;
 };
 const labels = {
   snowfall_24h: /^(?:24時間(?:降雪量?|積雪量)|SNOW LAST 24h|24h(?:降雪量?)?)\s*[:：]?\s*/i,
@@ -135,6 +136,88 @@ function sapporoKokusai(body: unknown, fetched: Date) {
   };
 }
 
+function kurodake(body: unknown, fetched: Date, requirePublished = false) {
+  if (typeof body !== "string") throw new Error("Expected HTML");
+  const today = japanDate(fetched);
+  const missing = { status: "missing", observation_date: today };
+  // Ignore scripts, comments and notices outside the official operations block.
+  const clean = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi, "");
+  const blocks = [...clean.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2\s*>/gi)];
+  const headers = blocks.filter(match => lines(match[1]).join("") === "本日の運行状況");
+  if (headers.length !== 1) return missing;
+  const header = headers[0];
+  const start = header.index + header[0].length;
+  const end = blocks.find(match => match.index > header.index)?.index;
+  const block = clean.slice(start, end);
+  const parts = block.split(/<h3\b[^>]*>([\s\S]*?)<\/h3\s*>/i);
+  function section(title: string) {
+    const matches = parts.flatMap((part, index) => index % 2 === 1 && lines(part).join("") === title ? [parts[index + 1]] : []);
+    return matches.length === 1 ? matches[0] : "";
+  }
+  function unique(rows: string[], pattern: RegExp) {
+    const matches = rows.filter(row => pattern.test(row));
+    return matches.length === 1 ? matches[0] : "";
+  }
+  function at(stamp: string, day: string) {
+    const date = dateOn(day);
+    const time = date && dateAndTime(stamp, date, true);
+    if (!date || !time || !Number.isFinite(Date.parse(time)) || japanDate(new Date(time)) !== date || new Date(time) > fetched) return null;
+    return { date, time };
+  }
+
+  const op = lines(parts[0]);
+  const update = at(unique(op, /^\d{1,2}:\d{2}\s*更新$/), unique(op, /^\d{4}年\d{1,2}月\d{1,2}日(?:\([^)]*\))?$/));
+  const weather = lines(section("天気情報"));
+  const temperatures = weather.flatMap((row, i) => /^(?:温度|気温)(?:\s*[:：]|\s*[+−-]?\d|$)/.test(row)
+    ? [row.replace(labels.temperature, "") || weather[i + 1] || ""] : []);
+  const temperatureValue = temperatures.length === 1 ? temperatures[0] : "";
+  const temp = /°C$/i.test(temperatureValue) ? measure(temperatureValue, "C") : null;
+
+  // Snow measurements and their observation time must come from the same seasonal notice.
+  // The .note sibling is a free-form operating bulletin, not part of the seasonal section.
+  const seasonal = section("季節情報").split(/<div\b[^>]*\bclass\s*=\s*["'][^"']*\bnote\b/i, 1)[0];
+  const notice = /<p\b[^>]*\bclass\s*=\s*["'][^"']*\btxt\b[^"']*["'][^>]*>([\s\S]*?)<\/p\s*>/gi;
+  const notices = [...seasonal.matchAll(notice)];
+  const snow = notices.length === 1 ? lines(notices[0][1]) : [];
+  const observationRows = snow.filter(row => /現在$/.test(row) && dateOn(row));
+  const stamp = observationRows.length === 1 && /^\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}(?:時(?:\d{1,2}分)?|:\d{2})\s*現在$/.test(observationRows[0])
+    ? observationRows[0] : "";
+  const observed = at(stamp, stamp);
+  const publicationLabel = /^(?:発表(?:日時)?|更新(?:日時)?)\s*[:：]/;
+  const publicationRows = snow.filter(row => publicationLabel.test(row)
+    || /^\d{4}(?:\/\d{1,2}\/\d{1,2}|年\d{1,2}月\d{1,2}日)\s+\d{1,2}(?::\d{2}|時(?:\d{1,2}分)?)\s*(?:更新|発表)$/.test(row));
+  const publication = publicationRows.length === 1 ? at(publicationRows[0], publicationRows[0]) : null;
+  // An explicitly dated observation still controls freshness if the page republished it later.
+  const seasonalDate = observed?.date ?? publication?.date;
+  const seasonalPublication = publication && publication.date === seasonalDate && (!observed || publication.time >= observed.time)
+    ? publication.time : null;
+  const field = (label: RegExp) => unique(snow, label).replace(label, "");
+  const depth = measure(field(labels.snow_depth), "cm");
+  const fresh = measure(field(labels.new_snow), "cm");
+  const sinceYesterday = measure(field(/^昨日からの(?:降雪量?|新雪量?)\s*[:：]?\s*(?=[+−-]?\d+.*cm$)/i), "cm");
+  const last24 = measure(field(labels.snowfall_24h), "cm");
+  const undefinedPeriod = measure(field(/^降雪量?\s*[:：]\s*/), "cm");
+  const quality = field(labels.snow_quality);
+  const snowQuality = !quality || /^(?:[-−—–]+|未発表|未取得|不明|なし)$/.test(quality) ? null : quality;
+  const hasSnow = (observationRows.length ? observed : seasonalPublication) && (depth || sinceYesterday || fresh || last24 || undefinedPeriod || snowQuality);
+  const hasWeather = update && temp;
+  if (seasonalDate && hasSnow && (!requirePublished || seasonalPublication) && (!update || !hasWeather || seasonalDate >= update.date)) {
+    // One stored observation cannot represent a different weather bulletin's timestamp.
+    const sameTimestamp = !!observed && hasWeather && update?.time === observed.time;
+    return {
+      status: "success", observation_date: seasonalDate, observed_at: observed?.time,
+      published_at: seasonalPublication, temperature: sameTimestamp ? temp : null,
+      snow_depth: depth, snow_quality: snowQuality, new_snow: sinceYesterday ?? fresh ?? (last24 ? null : undefinedPeriod),
+      snowfall_24h: last24, snowfall_period: sinceYesterday ? "昨日から"
+        : !fresh && !last24 && undefinedPeriod ? "降雪量（期間未発表）" : null,
+    };
+  }
+  if (update && hasWeather) return {
+    status: "success", observation_date: update.date, published_at: update.time, temperature: temp,
+  };
+  return missing;
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
@@ -203,12 +286,27 @@ function html(resortName: string, url: string, heading: RegExp, fields: Labels, 
   return { resortName, url, format: "html", parse: fixedHtml(heading, fields, period) };
 }
 
+function mountRacey(body: unknown, fetched: Date) {
+  if (typeof body !== "string") throw new Error("Expected HTML");
+  const report = inspectMountRaceyConditions(body, fetched);
+  if (!report) return { status: "missing", observation_date: japanDate(fetched) };
+  return {
+    status: "success",
+    observation_date: report.informationAt.slice(0, 10),
+    // The panel labels this "現在". Reuse the observation reference timestamp
+    // for freshness and ordering without marking it as an official release time.
+    observed_at: report.informationAt,
+    snow_depth: report.snowDepthCm === null ? null : { value: report.snowDepthCm, unit: "cm" },
+    temperature: report.temperatureC === null ? null : { value: report.temperatureC, unit: "C" },
+  };
+}
+
 const kitanaganuma = "https://ski-kitanaganuma.com/feed/";
 const horotachi = "https://www.horotachi-horokanai.com/blog-feed.xml";
 const { snowfall_24h, new_snow, snow_depth, temperature, snow_quality } = labels;
 const four = { snowfall_24h, snow_depth, temperature, snow_quality };
 const adapters = new Map<string, Adapter>([
-  ["kurodake-html", html("大雪山黒岳スキー場", "https://rinyu.co.jp/kurodake/index.html", /^本日の運行(?:状況|情報)/, { temperature })],
+  ["kurodake-html", { resortName: "大雪山黒岳スキー場", url: "https://www.rinyu.co.jp/kurodake/", format: "html", parse: kurodake }],
   ["teine-html", html("サッポロテイネ", "https://sapporo-teine.com/snow/gelande-report", /^ゲレンデレポート/, four)],
   ["kiroro-html", html("キロロ", "https://www.kiroro.co.jp/ja/dashboard/", /^(?:ゲレンデ情報|ゲレンデコンディション|Snow Report)/i, four)],
   ["onze-html", html("オーンズ", "https://onze.jp/", /^(?:本日の)?営業情報/, { snow_depth, temperature, snow_quality })],
@@ -217,6 +315,10 @@ const adapters = new Map<string, Adapter>([
   ["tomamu-html", html("星野リゾート トマム", "https://www.snowtomamu.jp/winter/ski/ski-slope/condition/", /^(?:ゲレンデコンディション|スキー場営業情報)/, four)],
   ["sapporo-kokusai-html", { resortName: "札幌国際スキー場", url: "https://www.sapporo-kokusai.jp/", format: "html", parse: sapporoKokusai }],
   ["furano-json", { resortName: "富良野スキー場", url: "https://furapuri.com/ski/data.json", format: "json", parse: furano }],
+  ["mount-racey-html", {
+    resortName: "マウントレースイ", url: "https://suntec.yubari-mountracey.com/weather_traffic_test/",
+    format: "html", parse: mountRacey,
+  }],
   ["horotachi-rss", { resortName: "ほろたちスキー場", url: horotachi, format: "rss", parse: rss(horotachi, true) }],
 ]);
 

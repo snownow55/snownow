@@ -1,0 +1,74 @@
+import { pathToFileURL } from "node:url";
+import { createClient } from "@supabase/supabase-js";
+import { collectOfficialConditions, createCollectionStore, parseSourceApprovals, type CollectionStore } from "../lib/official-collector.ts";
+import { facilityAdapter } from "../lib/official-facility-adapters.ts";
+
+const projectRef = "rtgqyctqjfoercdymssd";
+const productionOrigin = "https://" + projectRef + ".supabase.co";
+const targets = {
+  kurodake: { resortId: 26, key: "kurodake-html", requirePublished: true },
+  "mount-racey": { resortId: 4, key: "mount-racey-html", requirePublished: false },
+} as const;
+
+export function productionHpConfiguration(env: Readonly<Record<string, string | undefined>>, facility: string) {
+  if (env.OFFICIAL_HP_PRODUCTION_APPROVED !== "true") throw new Error("HP_PRODUCTION_NOT_APPROVED");
+  if (facility !== "kurodake" && facility !== "mount-racey") throw new Error("HP_FACILITY_NOT_ALLOWED");
+  if (![productionOrigin, productionOrigin + "/"].includes(env.OFFICIAL_SUPABASE_URL ?? "")) {
+    throw new Error("HP_PRODUCTION_PROJECT_MISMATCH");
+  }
+  const key = env.OFFICIAL_SUPABASE_SERVICE_KEY?.trim() ?? "";
+  if (!key.startsWith("sb_secret_")) {
+    let claims: { role?: string; ref?: string } = {};
+    try { claims = JSON.parse(Buffer.from(key.split(".")[1] ?? "", "base64url").toString()); } catch { /* rejected below */ }
+    if (claims?.role !== "service_role" || claims.ref !== projectRef) throw new Error("HP_PRODUCTION_SERVER_KEY_REQUIRED");
+  }
+  const target = targets[facility];
+  const adapter = facilityAdapter(target.key);
+  const approved = parseSourceApprovals(env.OFFICIAL_APPROVED_SOURCES ?? "");
+  if (!adapter || approved.length !== 1 || approved[0].url !== adapter.url || approved[0].id === 1) {
+    throw new Error("HP_PRODUCTION_SINGLE_SOURCE_REQUIRED");
+  }
+  return { target, adapter, key, approval: approved[0] };
+}
+
+export async function collectProductionHp(
+  config: ReturnType<typeof productionHpConfiguration>, store: CollectionStore,
+  options: Parameters<typeof collectOfficialConditions>[2] = {},
+) {
+  const { target, adapter, approval } = config;
+  let withheld = false;
+  const [result] = await collectOfficialConditions([approval], {
+    async loadSource(id) {
+      const row = await store.loadSource(id);
+      return row?.resort_id === target.resortId && row.resort_name === adapter.resortName
+        && row.adapter_key === target.key && row.source_url === adapter.url ? row : null;
+    },
+    async store(source, observation) {
+      if (observation.status !== "success" || (target.requirePublished && !observation.published_at)) {
+        withheld = true;
+        throw new Error("HP_READING_WITHHELD");
+      }
+      return store.store(source, observation);
+    },
+  }, { ...options, requirePublished: target.requirePublished });
+  return withheld ? { id: approval.id, result: "withheld" as const } : result;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  async function main() {
+    const config = productionHpConfiguration(process.env, process.argv[2] ?? "");
+    const client = createClient(productionOrigin, config.key, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: {
+        fetch: (input, init) => fetch(input, { ...init, redirect: "error", signal: AbortSignal.timeout(10_000) }),
+      },
+    });
+    const outcome = await collectProductionHp(config, createCollectionStore(client));
+    console.log(JSON.stringify(outcome));
+    if (!["saved", "duplicate", "withheld"].includes(outcome.result)) process.exitCode = 1;
+  }
+  main().catch(() => {
+    console.error("Production HP collection stopped. Verify the facility, project, credentials and approval.");
+    process.exitCode = 1;
+  });
+}
