@@ -2,13 +2,23 @@ import { pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { collectOfficialConditions, createCollectionStore, parseSourceApprovals, type CollectionStore } from "../lib/official-collector.ts";
 import { facilityAdapter } from "../lib/official-facility-adapters.ts";
+import { validateProductionConfiguration } from "./official-production-preflight.ts";
 
 const projectRef = "rtgqyctqjfoercdymssd";
 const productionOrigin = "https://" + projectRef + ".supabase.co";
+const hpSourceAllowlist = {
+  2: "https://www.rinyu.co.jp/kurodake/",
+  3: "https://suntec.yubari-mountracey.com/weather_traffic_test/",
+} as const;
 const targets = {
   kurodake: { resortId: 26, sourceId: 2, key: "kurodake-published-html", requirePublished: true },
   "mount-racey": { resortId: 4, sourceId: 3, key: "mount-racey-html", requirePublished: false },
 } as const;
+
+function sharedSourceApproval(env: Readonly<Record<string, string | undefined>>, sourceId: keyof typeof hpSourceAllowlist) {
+  validateProductionConfiguration(env);
+  return [{ id: sourceId, url: hpSourceAllowlist[sourceId] }];
+}
 
 export function productionHpConfiguration(env: Readonly<Record<string, string | undefined>>, facility: string) {
   if (env.OFFICIAL_HP_PRODUCTION_APPROVED !== "true") throw new Error("HP_PRODUCTION_NOT_APPROVED");
@@ -24,7 +34,9 @@ export function productionHpConfiguration(env: Readonly<Record<string, string | 
   }
   const target = targets[facility];
   const adapter = facilityAdapter(target.key);
-  const approved = parseSourceApprovals(env.OFFICIAL_APPROVED_SOURCES ?? "");
+  const approved = env.OFFICIAL_HP_USE_SHARED_ALLOWLIST === "true"
+    ? sharedSourceApproval(env, target.sourceId)
+    : parseSourceApprovals(env.OFFICIAL_APPROVED_SOURCES ?? "");
   if (!adapter || approved.length !== 1 || approved[0].url !== adapter.url || approved[0].id !== target.sourceId) {
     throw new Error("HP_PRODUCTION_SINGLE_SOURCE_REQUIRED");
   }

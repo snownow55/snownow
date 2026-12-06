@@ -5,21 +5,17 @@
 適用前には必要に応じて復元検証済みの同じバックアップで `-CheckExistingBackup` を再利用する。
 今回の2行の登録と通常の観測追加を想定差として照合し、説明できない差分は調査する。バックアップを再取得する手順は含めない。
 
-## 承認1　コード反映と施設別設定
+## コード反映と共通設定
 
-レビュー対象コミットのコードと手動ワークフローを反映し、明示承認後にmainへ統合し本番デプロイする。
-アプリ側の差分はマウントレースイの既存画面での情報時刻表示。既存の札幌国際ワークフローと共通コレクターは維持する。
+既存の `official-production` Environment（main限定）と、その `OFFICIAL_SUPABASE_URL`、`OFFICIAL_SUPABASE_SERVICE_KEY`、`OFFICIAL_APPROVED_SOURCES` を再利用する。
+既存変数は札幌国際のID 1のまま維持する。既存変数を検証したうえで、コード側の追加許可リストからジョブごとに1件だけを選択する。
 
-以下のGitHub Environmentを用意し、デプロイ可能なブランチをmainのみに限定する。既存 `official-production` の設定は触らない。
-2つのEnvironmentに `OFFICIAL_SUPABASE_URL` として `https://rtgqyctqjfoercdymssd.supabase.co` を設定する。
-同じ本番資格情報を `OFFICIAL_SUPABASE_SERVICE_KEY` として各Environmentに登録できる。既存GitHub Secretの値は取得できないので、保管済みの値から設定する。値はログやチャットへ貼らない。
+| 施設 | 情報源ID | 追加許可リスト |
+| --- | ---: | --- |
+| 黒岳 | 2 | https://www.rinyu.co.jp/kurodake/ |
+| マウントレースイ | 3 | https://suntec.yubari-mountracey.com/weather_traffic_test/ |
 
-| Environment | Variable `OFFICIAL_APPROVED_SOURCES` |
-| --- | --- |
-| `official-production-kurodake` | `{"2":"https://www.rinyu.co.jp/kurodake/"}` |
-| `official-production-mount-racey` | `{"3":"https://suntec.yubari-mountracey.com/weather_traffic_test/"}` |
-
-`OFFICIAL_HP_PRODUCTION_APPROVED` と `OFFICIAL_HP_SCHEDULE_APPROVED` は、該当承認までは未設定または `false`。
+GitHubのEnvironment、Secret、変数を新設・更新する必要はない。施設ごとの取得・公開状態は本番DBの対象情報源で管理する。
 
 ## 承認2　施設許諾と本番単発試験
 
@@ -29,14 +25,13 @@
 承認された施設だけで、次の手順を1回ずつ実行する。
 
 1. [有効化SQL](../../supabase/operations/official-production-enable-hp-source.sql) の `target_source_id` と `approval_reference`（機密情報を含まない許諾記録の識別情報）を設定して、本番SQL Editorで実行する。有効化すると公開ビューの対象になり、保存前は欠測表示が出る場合がある。
-2. 対象Environmentの `OFFICIAL_HP_PRODUCTION_APPROVED=true` を設定し、Actionsの **Collect official HP conditions manually** をmainで対象施設を選んで1回実行する。
+2. Actionsの **Collect official HP conditions manually** をmainで対象施設を選んで1回実行する。
 3. `saved` または当日同一データの `duplicate` を確認し、[監査SQL](../../supabase/audit/official-hp-production-readonly.sql) の保存値・公開値と、公式HPの値・時刻・出典、一覧と詳細の表示を照合する。`withheld`、スキップ、当日値なしは単発試験の成功に含めない。札幌国際の情報源・公開状態と直近の定期ジョブも確認する。
 
 ## 承認3　定期取得
 
 単発試験の成功後、承認された場合に限り[定期ワークフロー案](collect-official-hp-schedule.yml) を
-`.github/workflows/collect-official-hp-schedule.yml` に配置してmainへ反映し、対象Environmentの
-`OFFICIAL_HP_SCHEDULE_APPROVED=true` を設定する。手動と定期は施設単位の同時実行グループを共有する。
+`.github/workflows/collect-official-hp-schedule.yml` に配置してmainへ反映する。手動と定期は施設単位の同時実行グループを共有する。
 
 | 施設 | JST | UTC cron |
 | --- | --- | --- |
@@ -47,6 +42,5 @@ GitHub Actionsは起動が遅れる場合がある。前日の情報を当日値
 
 ## 異常時の停止
 
-対象施設のEnvironmentで両方の承認変数を `false` にし、対象施設の待機中・実行中ジョブをキャンセルする。
-続けて[停止SQL](../../supabase/operations/official-production-stop-hp-source.sql)で対象IDを指定し、取得・公開を無効にする。
+[停止SQL](../../supabase/operations/official-production-stop-hp-source.sql)で対象IDを指定し、取得・公開を無効にする。対象施設の待機中・実行中のジョブもキャンセルする。
 監査SQLで対象の公開行が消え、札幌国際の行・定期ジョブが正常なことを確認する。保存済み観測は保持する。
