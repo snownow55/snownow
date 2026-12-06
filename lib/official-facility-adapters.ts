@@ -224,6 +224,7 @@ const horotachi = "https://www.horotachi-horokanai.com/blog-feed.xml";
 const { snowfall_24h, new_snow, snow_depth, temperature, snow_quality } = labels;
 const four = { snowfall_24h, snow_depth, temperature, snow_quality };
 const adapters = new Map<string, Adapter>([
+  ["kurodake-html", html("大雪山黒岳スキー場", "https://rinyu.co.jp/kurodake/index.html", /^本日の運行(?:状況|情報)/, { temperature })],
   ["teine-html", html("サッポロテイネ", "https://sapporo-teine.com/snow/gelande-report", /^ゲレンデレポート/, four)],
   ["kiroro-html", html("キロロ", "https://www.kiroro.co.jp/ja/dashboard/", /^(?:ゲレンデ情報|ゲレンデコンディション|Snow Report)/i, four)],
   ["onze-html", html("オーンズ", "https://onze.jp/", /^(?:本日の)?営業情報/, { snow_depth, temperature, snow_quality })],
@@ -236,7 +237,6 @@ const adapters = new Map<string, Adapter>([
     resortName: "マウントレースイ", url: "https://suntec.yubari-mountracey.com/weather_traffic_test/",
     format: "html", parse: mountRacey,
   }],
-  ["kurodake-html", html("大雪山黒岳スキー場", "https://rinyu.co.jp/kurodake/index.html", /^本日の運行(?:状況|情報)/, { temperature })],
   ["horotachi-rss", { resortName: "ほろたちスキー場", url: horotachi, format: "rss", parse: rss(horotachi, true) }],
 ]);
 
