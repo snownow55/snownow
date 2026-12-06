@@ -1,4 +1,5 @@
 import { japanDate } from "./official-conditions.ts";
+import { inspectMountRaceyConditions } from "./mount-racey-source-preview.ts";
 
 export type FacilityFormat = "html" | "json" | "rss";
 type Field = "new_snow" | "snowfall_24h" | "snow_depth" | "temperature" | "snow_quality";
@@ -203,12 +204,26 @@ function html(resortName: string, url: string, heading: RegExp, fields: Labels, 
   return { resortName, url, format: "html", parse: fixedHtml(heading, fields, period) };
 }
 
+function mountRacey(body: unknown, fetched: Date) {
+  if (typeof body !== "string") throw new Error("Expected HTML");
+  const report = inspectMountRaceyConditions(body, fetched);
+  if (!report) return { status: "missing", observation_date: japanDate(fetched) };
+  return {
+    status: "success",
+    observation_date: report.informationAt.slice(0, 10),
+    // The panel labels this "現在". Reuse the observation reference timestamp
+    // for freshness and ordering without marking it as an official release time.
+    observed_at: report.informationAt,
+    snow_depth: report.snowDepthCm === null ? null : { value: report.snowDepthCm, unit: "cm" },
+    temperature: report.temperatureC === null ? null : { value: report.temperatureC, unit: "C" },
+  };
+}
+
 const kitanaganuma = "https://ski-kitanaganuma.com/feed/";
 const horotachi = "https://www.horotachi-horokanai.com/blog-feed.xml";
 const { snowfall_24h, new_snow, snow_depth, temperature, snow_quality } = labels;
 const four = { snowfall_24h, snow_depth, temperature, snow_quality };
 const adapters = new Map<string, Adapter>([
-  ["kurodake-html", html("大雪山黒岳スキー場", "https://rinyu.co.jp/kurodake/index.html", /^本日の運行(?:状況|情報)/, { temperature })],
   ["teine-html", html("サッポロテイネ", "https://sapporo-teine.com/snow/gelande-report", /^ゲレンデレポート/, four)],
   ["kiroro-html", html("キロロ", "https://www.kiroro.co.jp/ja/dashboard/", /^(?:ゲレンデ情報|ゲレンデコンディション|Snow Report)/i, four)],
   ["onze-html", html("オーンズ", "https://onze.jp/", /^(?:本日の)?営業情報/, { snow_depth, temperature, snow_quality })],
@@ -217,6 +232,11 @@ const adapters = new Map<string, Adapter>([
   ["tomamu-html", html("星野リゾート トマム", "https://www.snowtomamu.jp/winter/ski/ski-slope/condition/", /^(?:ゲレンデコンディション|スキー場営業情報)/, four)],
   ["sapporo-kokusai-html", { resortName: "札幌国際スキー場", url: "https://www.sapporo-kokusai.jp/", format: "html", parse: sapporoKokusai }],
   ["furano-json", { resortName: "富良野スキー場", url: "https://furapuri.com/ski/data.json", format: "json", parse: furano }],
+  ["mount-racey-html", {
+    resortName: "マウントレースイ", url: "https://suntec.yubari-mountracey.com/weather_traffic_test/",
+    format: "html", parse: mountRacey,
+  }],
+  ["kurodake-html", html("大雪山黒岳スキー場", "https://rinyu.co.jp/kurodake/index.html", /^本日の運行(?:状況|情報)/, { temperature })],
   ["horotachi-rss", { resortName: "ほろたちスキー場", url: horotachi, format: "rss", parse: rss(horotachi, true) }],
 ]);
 
