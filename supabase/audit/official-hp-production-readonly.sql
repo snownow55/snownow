@@ -3,7 +3,7 @@
 WITH target(resort_name, expected_resort_id, expected_adapter, expected_url) AS (
   VALUES
     ('札幌国際スキー場', 11, 'sapporo-kokusai-html', 'https://www.sapporo-kokusai.jp/'),
-    ('大雪山黒岳スキー場', 26, 'kurodake-html', 'https://www.rinyu.co.jp/kurodake/'),
+    ('大雪山黒岳スキー場', 26, 'kurodake-published-html', 'https://www.rinyu.co.jp/kurodake/'),
     ('マウントレースイ', 4, 'mount-racey-html', 'https://suntec.yubari-mountracey.com/weather_traffic_test/')
 ), rpc_names(signature, name) AS (
   VALUES
