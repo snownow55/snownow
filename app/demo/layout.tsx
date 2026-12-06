@@ -1,3 +1,4 @@
+import { JapaneseContent } from "@/components/language-provider";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Brand } from "@/components/ui";
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 export default function DemoLayout({ children }: { children: React.ReactNode }) {
-  return <div className="ui-page">
+  return <JapaneseContent><div className="ui-page" lang="ja">
     <header className="border-b border-brand/15 bg-white px-4 py-3">
       <div className="mx-auto max-w-6xl">
         <Link href="/demo" aria-label="SNOW VIKING デモ一覧"><Brand /></Link>
@@ -26,5 +27,5 @@ export default function DemoLayout({ children }: { children: React.ReactNode }) 
       </div>
     </aside>
     {children}
-  </div>;
+  </div></JapaneseContent>;
 }

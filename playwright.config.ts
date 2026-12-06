@@ -5,6 +5,7 @@ export default defineConfig({
   timeout: 30000,
   use: {
     baseURL: "http://127.0.0.1:3100",
+    locale: "ja-JP",
     viewport: { width: 390, height: 844 },
     launchOptions: {
       executablePath:

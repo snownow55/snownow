@@ -1,4 +1,5 @@
 "use client";
+import { useLanguage } from "@/components/language-provider";
 import { PageShell } from "@/components/ui";
 
 import { Suspense, useEffect, useState, useTransition } from "react";
@@ -12,6 +13,7 @@ import { useResortMaster } from "@/lib/use-resort-master";
 import { postUrl, regionUrl } from "@/lib/resort-master";
 import { postErrorMessage } from "@/lib/post-error";
 function PostForm() {
+  const { t, locale, regionName, resortName } = useLanguage();
   const router = useRouter();
   const { user, loading } = useAuth();
   const [submitting, setSubmitting] = useState(false);
@@ -99,31 +101,31 @@ function PostForm() {
   if (loading)
     return (
       <p role="status" className="p-6">
-        ログイン状態を確認しています…
+        {t("ログイン状態を確認しています…")}
       </p>
     );
   if (!canPost(user))
     return (
       <PageShell className="px-5 py-8">
         <div className="mx-auto max-w-md">
-          <h1 className="text-2xl font-bold">投稿にはログインが必要です</h1>
+          <h1 className="text-2xl font-bold">{t("投稿にはログインが必要です")}</h1>
           <p className="my-5">
-            メール認証を完了したアカウントをご利用ください。
+            {t("メール認証を完了したアカウントをご利用ください。")}
           </p>
           <Link
             className="ui-primary w-full"
             href={"/login?next=" + encodeURIComponent(loginNext)}
           >
-            ログイン
+            {t("ログイン")}
           </Link>
           <Link
             className="mt-4 block p-3 text-brand"
             href={"/signup?next=" + encodeURIComponent(loginNext)}
           >
-            新規登録
+            {t("新規登録")}
           </Link>
           <Link className="mt-4 block p-3 text-brand" href="/">
-            スキー場一覧へ戻る
+            {t("スキー場一覧へ戻る")}
           </Link>
         </div>
       </PageShell>
@@ -136,43 +138,43 @@ function PostForm() {
           onClick={() => router.push(regionUrl(region?.code))}
           className="mb-6 min-h-11 text-sm text-brand"
         >
-          ← 戻る
+          {t("← 戻る")}
         </button>
 
         <header className="mb-8">
 
           <h1 className="text-3xl font-bold break-words">
-            {fromDetail && selectedResort ? `${selectedResort.display_name}のコンディションを投稿` : "コンディションを投稿"}
+            {fromDetail && selectedResort ? t("{resort}のコンディションを投稿", { resort: resortName(selectedResort) }) : t("コンディションを投稿")}
           </h1>
 
           <p className="mt-2 text-sm text-slate-600">
-            今いるスキー場の状況を教えてください
+            {t("今いるスキー場の状況を教えてください")}
           </p>
         </header>
 
         <div className="ui-card space-y-6 p-4 sm:p-5">
-          {master.loading && <p role="status">エリア・スキー場を読み込んでいます…</p>}
+          {master.loading && <p role="status">{t("エリア・スキー場を読み込んでいます…")}</p>}
           {master.error && <div role="alert" className="ui-error">
-            <p>{master.error}</p>
-            <button onClick={master.retry} className="min-h-11 py-3 text-brand">再読み込み</button>
+            <p>{t(master.error)}</p>
+            <button onClick={master.retry} className="min-h-11 py-3 text-brand">{t("再読み込み")}</button>
           </div>}
           {selectionError && <div role="alert" className="ui-error">
-            <p>{selectionError}</p>
-            {fromDetail && <Link href="/post" className="block min-h-11 py-3 text-brand">投稿先を選び直す</Link>}
+            <p>{t(selectionError)}</p>
+            {fromDetail && <Link href="/post" className="block min-h-11 py-3 text-brand">{t("投稿先を選び直す")}</Link>}
           </div>}
           {!fromDetail && (
             <>
               <div>
-                <label htmlFor="region" className="mb-2 block text-sm font-semibold">エリア</label>
+                <label htmlFor="region" className="mb-2 block text-sm font-semibold">{t("エリア")}</label>
                 <select id="region" value={region?.code ?? ""} disabled={master.loading || !!master.error || submitting || selectionPending}
                   onChange={(e) => startSelectionTransition(() => router.replace(postUrl(undefined, e.target.value), { scroll: false }))}
                   className="ui-input">
-                  <option value="" disabled>エリアを選択してください</option>
-                  {master.data?.regions.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
+                  <option value="" disabled>{t("エリアを選択してください")}</option>
+                  {master.data?.regions.map((item) => <option key={item.code} value={item.code}>{regionName(item)}</option>)}
                 </select>
               </div>
               <div>
-                <label htmlFor="resort" className="mb-2 block text-sm font-semibold">スキー場</label>
+                <label htmlFor="resort" className="mb-2 block text-sm font-semibold">{t("スキー場")}</label>
 
                 <select
                   id="resort" value={resort}
@@ -180,31 +182,31 @@ function PostForm() {
                   onChange={(e) => startSelectionTransition(() => router.replace(postUrl(e.target.value, region?.code), { scroll: false }))}
                   className="ui-input"
                 >
-                  <option value="" disabled>スキー場を選択してください</option>
-                  {resorts.map((item) => <option key={item.id} value={item.name}>{item.display_name}</option>)}
+                  <option value="" disabled>{t("スキー場を選択してください")}</option>
+                  {resorts.map((item) => <option key={item.id} value={item.name}>{resortName(item)}</option>)}
                 </select>
-                {master.data && region && !resorts.length && <p role="status" className="mt-2">このエリアには現在投稿できるスキー場がありません。</p>}
+                {master.data && region && !resorts.length && <p role="status" className="mt-2">{t("このエリアには現在投稿できるスキー場がありません。")}</p>}
               </div>
             </>
           )}
 
           <div>
-            <label htmlFor="slope-area" className="mb-2 block text-sm font-semibold">ゲレンデ内の位置</label>
+            <label htmlFor="slope-area" className="mb-2 block text-sm font-semibold">{t("ゲレンデ内の位置")}</label>
 
             <select
               id="slope-area" value={area}
               onChange={(e) => setArea(e.target.value)}
               className="ui-input"
             >
-              <option>山頂・上部</option>
-              <option>中腹</option>
-              <option>山麓・下部</option>
-              <option>全体</option>
+              <option value="山頂・上部">{t("山頂・上部")}</option>
+              <option value="中腹">{t("中腹")}</option>
+              <option value="山麓・下部">{t("山麓・下部")}</option>
+              <option value="全体">{t("全体")}</option>
             </select>
           </div>
 
           <div>
-            <label htmlFor="snow-type" className="mb-2 block text-sm font-semibold">雪質</label>
+            <label htmlFor="snow-type" className="mb-2 block text-sm font-semibold">{t("雪質")}</label>
 
             <select
               id="snow-type"
@@ -212,13 +214,13 @@ function PostForm() {
               onChange={(e) => setSnowType(e.target.value)}
               className="ui-input"
             >
-              {choices.snow_type.map((value) => <option key={value}>{value}</option>)}
+              {choices.snow_type.map((value) => <option key={value} value={value}>{t(value)}</option>)}
             </select>
           </div>
 
           <div>
             <label htmlFor="snowfall" className="mb-2 block text-sm font-semibold">
-              営業開始後の降雪
+              {t("営業開始後の降雪")}
             </label>
 
             <select
@@ -226,17 +228,17 @@ function PostForm() {
               onChange={(e) => setSnowfall(e.target.value)}
               className="ui-input"
             >
-              <option>ほぼ無し</option>
-              <option>うっすら積もった</option>
-              <option>そこそこ積もった</option>
-              <option>かなり積もった</option>
-              <option>分からない</option>
+              <option value="ほぼ無し">{t("ほぼ無し")}</option>
+              <option value="うっすら積もった">{t("うっすら積もった")}</option>
+              <option value="そこそこ積もった">{t("そこそこ積もった")}</option>
+              <option value="かなり積もった">{t("かなり積もった")}</option>
+              <option value="分からない">{t("分からない")}</option>
             </select>
           </div>
 
           <div>
             <label htmlFor="roughness" className="mb-2 block text-sm font-semibold">
-              ゲレンデの荒れ具合
+              {t("ゲレンデの荒れ具合")}
             </label>
 
             <select
@@ -245,15 +247,15 @@ function PostForm() {
               onChange={(e) => setRoughness(e.target.value)}
               className="ui-input"
             >
-              <option>きれい</option>
-              <option>少し荒れている</option>
-              <option>かなり荒れている</option>
-              <option>ボコボコ</option>
+              <option value="きれい">{t("きれい")}</option>
+              <option value="少し荒れている">{t("少し荒れている")}</option>
+              <option value="かなり荒れている">{t("かなり荒れている")}</option>
+              <option value="ボコボコ">{t("ボコボコ")}</option>
             </select>
           </div>
 
           <div>
-            <label htmlFor="crowd" className="mb-2 block text-sm font-semibold">混雑</label>
+            <label htmlFor="crowd" className="mb-2 block text-sm font-semibold">{t("混雑")}</label>
 
             <select
               id="crowd"
@@ -261,15 +263,15 @@ function PostForm() {
               onChange={(e) => setCrowd(e.target.value)}
               className="ui-input"
             >
-              <option>空いている</option>
-              <option>普通</option>
-              <option>混んでいる</option>
+              <option value="空いている">{t("空いている")}</option>
+              <option value="普通">{t("普通")}</option>
+              <option value="混んでいる">{t("混んでいる")}</option>
             </select>
           </div>
 
           <div>
             <label htmlFor="comment" className="mb-2 block text-sm font-semibold">
-              現地コメント
+              {t("現地コメント")}
             </label>
 
             <textarea
@@ -278,16 +280,16 @@ function PostForm() {
               onChange={(e) => setComment(e.target.value)}
               rows={4}
               maxLength={1000}
-              placeholder="例：上部はまだパウダー残ってます！"
+              placeholder={t("例：上部はまだパウダー残ってます！")}
               className="ui-input resize-none"
             />
           </div>
 
-          <p role="status" className="my-3 text-sm">{remaining > 0 ? `次の投稿まであと${remainingPostTime(remaining)}` : limitReady ? "投稿は全スキー場合わせて1時間に1回までです。" : "投稿可能時刻を確認しています…"}</p>
-          {limitError && <p role="alert" className="ui-error">{limitError}<button type="button" className="ui-secondary ml-2" onClick={() => { setCheckedUser(null); setLimitRefresh((n) => n + 1); }}>再確認</button></p>}
+          <p role="status" className="my-3 text-sm">{remaining > 0 ? t("次の投稿まであと{remaining}", { remaining: remainingPostTime(remaining, locale) }) : limitReady ? t("投稿は全スキー場合わせて1時間に1回までです。") : t("投稿可能時刻を確認しています…")}</p>
+          {limitError && <p role="alert" className="ui-error">{t(limitError)}<button type="button" className="ui-secondary ml-2" onClick={() => { setCheckedUser(null); setLimitRefresh((n) => n + 1); }}>{t("再確認")}</button></p>}
           {submitError && (
             <p role="alert" className="ui-error">
-              {submitError}
+              {t(submitError)}
             </p>
           )}
           <button
@@ -295,18 +297,19 @@ function PostForm() {
             onClick={handleSubmit}
             className="ui-primary w-full"
           >
-            {submitting ? "投稿中…" : "投稿する"}
+            {submitting ? t("投稿中…") : t("投稿する")}
           </button>
         </div>
 
-        <p className="mt-6 text-center text-xs text-slate-600">ユーザーの現地投稿として共有されます。</p>
+        <p className="mt-6 text-center text-xs text-slate-600">{t("ユーザーの現地投稿として共有されます。")}</p>
       </div>
     </PageShell>
   );
 }
 export default function PostPage() {
+  const { t } = useLanguage();
   return (
-    <Suspense fallback={<div>読み込み中...</div>}>
+    <Suspense fallback={<div>{t("読み込み中...")}</div>}>
       <PostForm />
     </Suspense>
   );

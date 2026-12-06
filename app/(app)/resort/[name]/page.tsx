@@ -1,4 +1,6 @@
 "use client";
+import { formatPostAge } from "@/lib/post-date";
+import { useLanguage } from "@/components/language-provider";
 import { useAuth } from "@/components/auth-provider";
 import { PostSafetyActions } from "@/components/content-safety";
 import { useContentSafetyRevision } from "@/lib/use-content-safety";
@@ -27,27 +29,11 @@ type SnowPost = {
   crowd: string;
   comment: string;
   createdAt: string;
-  timeAgo: string;
   updatedAt: string | null;
 };
 
-  function getTimeAgo(createdAt: string) {
-    const minutes = Math.floor(
-      (Date.now() - new Date(createdAt).getTime()) / 60000
-    );
-
-    if (minutes < 1) return "たった今";
-    if (minutes < 60) return `${minutes}分前`;
-
-    const hours = Math.floor(minutes / 60);
-
-    if (hours < 24) return `${hours}時間前`;
-
-    return `${Math.floor(hours / 24)}日前`;
-  }
-
-
 function ResortPageContent() {
+  const { t, locale, resortName: displayResort, regionName } = useLanguage();
   const searchParams = useSearchParams();
   const postDay = usePostDay();
   const safetyRevision=useContentSafetyRevision();
@@ -101,7 +87,6 @@ function ResortPageContent() {
       crowd: post.crowd,
       comment: post.comment,
       createdAt: post.created_at,
-      timeAgo: getTimeAgo(post.created_at),
       updatedAt: post.updated_at ?? null,
     }));
 
@@ -114,15 +99,15 @@ function ResortPageContent() {
   return () => { active = false; };
 }, [canonicalName, revision, postDay, scope]);
 
-  if (master.loading) return <p role="status" className="p-6">スキー場を読み込んでいます…</p>;
+  if (master.loading) return <p role="status" className="p-6">{t("スキー場を読み込んでいます…")}</p>;
   if (master.error) return <PageShell className="p-6">
-    <p role="alert" className="ui-error">{master.error}</p>
-    <button className="min-h-11 py-3 text-brand" onClick={master.retry}>再読み込み</button>
-    <Link className="block py-3 text-brand" href={returnTo}>スキー場一覧へ戻る</Link>
+    <p role="alert" className="ui-error">{t(master.error)}</p>
+    <button className="min-h-11 py-3 text-brand" onClick={master.retry}>{t("再読み込み")}</button>
+    <Link className="block py-3 text-brand" href={returnTo}>{t("スキー場一覧へ戻る")}</Link>
   </PageShell>;
   if (!resort) return <PageShell className="p-6">
-    <h1 className="text-xl font-bold">指定されたスキー場が見つかりません</h1>
-    <Link className="block py-3 text-brand" href={returnTo}>スキー場一覧へ戻る</Link>
+    <h1 className="text-xl font-bold">{t("指定されたスキー場が見つかりません")}</h1>
+    <Link className="block py-3 text-brand" href={returnTo}>{t("スキー場一覧へ戻る")}</Link>
   </PageShell>;
 
   return (
@@ -133,17 +118,17 @@ function ResortPageContent() {
           href={returnTo}
           className="text-sm font-semibold text-brand"
         >
-          ← スキー場一覧
+          {t("← スキー場一覧")}
         </Link>
 
         <header className="mb-8 mt-6">
 
           <h1 className="text-3xl font-bold break-words">
-            {resort.display_name}
+            {displayResort(resort)}
           </h1>
 
           <p className="mt-2 text-sm text-slate-600">
-            {region?.name}・ユーザーの現地投稿
+            {region && regionName(region)}{t("・ユーザーの現地投稿")}
           </p>
         </header>
 
@@ -153,22 +138,22 @@ function ResortPageContent() {
 
         <div className="mb-4 flex items-center justify-between">
           <h2 className="font-semibold">
-            最新投稿
+            {t("最新投稿")}
           </h2>
 
           <span className="text-xs text-slate-500">
-            {posts.length}件
+            {posts.length}{t("件")}
           </span>
         </div>
 
-        {postsLoading ? <p role="status">投稿情報を読み込んでいます…</p> : postsError ? <p role="alert" className="ui-error">{postsError}</p> : posts.length === 0 ? (
+        {postsLoading ? <p role="status">{t("投稿情報を読み込んでいます…")}</p> : postsError ? <p role="alert" className="ui-error">{t(postsError)}</p> : posts.length === 0 ? (
           <div className="ui-card p-6 text-center">
             <p className="font-semibold">
-              まだ投稿がありません
+              {t("まだ投稿がありません")}
             </p>
 
             <p className="mt-2 text-sm text-slate-600">
-              現地から最初の速報を投稿しよう
+              {t("現地から最初の速報を投稿しよう")}
             </p>
           </div>
         ) : (
@@ -178,15 +163,15 @@ function ResortPageContent() {
                 key={post.id}
                 className="ui-card p-5"
               >
-                {post.updatedAt && <p className="text-xs text-slate-500">編集済み</p>}
+                {post.updatedAt && <p className="text-xs text-slate-500">{t("編集済み")}</p>}
                 <div className="mb-4 flex items-start justify-between">
                   <div>
                     <p className="font-bold">
-                      {post.area}
+                      {t(post.area)}
                     </p>
 
                     <p className="mt-1 text-xs text-slate-500">
-                      {post.timeAgo}
+                      {formatPostAge(post.createdAt, undefined, locale)}
                     </p>
                   </div>
 
@@ -195,30 +180,30 @@ function ResortPageContent() {
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between">
                     <span className="text-slate-600">
-                      雪質
+                      {t("雪質")}
                     </span>
-                    <span>{post.snowType}</span>
+                    <span>{t(post.snowType)}</span>
                   </div>
 
                   <div className="flex justify-between">
                     <span className="text-slate-600">
-                      営業開始後の降雪
+                      {t("営業開始後の降雪")}
                     </span>
-                    <span>{post.snowfall}</span>
+                    <span>{t(post.snowfall)}</span>
                   </div>
 
                   <div className="flex justify-between">
                     <span className="text-slate-600">
-                      荒れ具合
+                      {t("荒れ具合")}
                     </span>
-                    <span>{post.roughness}</span>
+                    <span>{t(post.roughness)}</span>
                   </div>
 
                   <div className="flex justify-between">
                     <span className="text-slate-600">
-                      混雑
+                      {t("混雑")}
                     </span>
-                    <span>{post.crowd}</span>
+                    <span>{t(post.crowd)}</span>
                   </div>
                 </div>
 
@@ -241,13 +226,14 @@ function ResortPageContent() {
       
           className="ui-primary mt-6 w-full"
         >
-          ＋ このスキー場の情報を投稿
-        </Link> : <p role="status" className="mt-6 ui-error">現在はこのスキー場への投稿を受け付けていません。</p>}
+          {t("＋ このスキー場の情報を投稿")}
+        </Link> : <p role="status" className="mt-6 ui-error">{t("現在はこのスキー場への投稿を受け付けていません。")}</p>}
       </div>
     </PageShell>
   );
 }
 
 export default function ResortPage() {
-  return <Suspense fallback={<p role="status" className="p-6">スキー場を読み込んでいます…</p>}><ResortPageContent /></Suspense>;
+  const { t } = useLanguage();
+  return <Suspense fallback={<p role="status" className="p-6">{t("スキー場を読み込んでいます…")}</p>}><ResortPageContent /></Suspense>;
 }
