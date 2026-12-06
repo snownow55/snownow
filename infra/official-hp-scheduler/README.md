@@ -1,0 +1,43 @@
+# 公式HP定期取得のCloudflareスケジューラー
+
+Cloudflareから既存のGitHub手動ワークフローを起動する。Supabaseへの接続・取得・保存・公開は既存ジョブが行う。
+時刻表は [schedule.mjs](./schedule.mjs) に集約した。札幌国際は07:12・08:18・09:12、黒岳は07:35・08:15・08:45、
+マウントレースイは07:00・08:00・08:45（JST）。新規施設は同じ手動ワークフローを使い、
+時刻表と既存コレクターの施設定義・許可リストに登録する。
+
+## 検証と段階移行
+
+1. `node --test infra/official-hp-scheduler/worker.test.mjs` でJST、shadowの無送信、一意キー、
+   再試行、曖昧な受付の照合、完了時刻を検証する。
+2. Wrangler認証済みの端末で、このディレクトリから `npx wrangler deploy` を実行する。
+   初期値は `MODE=shadow` と空の `LIVE_FACILITIES`。GitHub資格情報は不要。
+   CloudflareのObservabilityで候補枠と遅延を確認する。この段階ではGitHubに起動を送らない。
+   現行のGitHub cronはそのまま稼働させる。
+3. 既存手動ワークフローのオプション入力と結果マーカーをmainに反映する。
+   外部起動には対象リポジトリだけのActions Read and writeを持つ期限付きfine-grained tokenを使用し、
+   `npx wrangler secret put GITHUB_DISPATCH_TOKEN` の非表示入力で登録する。Supabaseのキーは従来どおり
+   GitHubの `official-production` に保管する。GitHub App方式を用いる場合は短命トークンの発行処理を別途追加する。
+4. 実取得試験は通常のcron枠を避け、対象施設の保留中・実行中ジョブがないことを確認してから行う。
+   本実装には本番向けの常設テスト時刻や公開HTTP起動エンドポイントを設けていない。試験用の単一枠を
+   一時的な時刻表に設定し、それ以外のライブ枠を含めずに試験する。完了後はshadow設定に戻す。
+5. 3施設の保存・公開確認後、切替時刻を決める。対応するGitHubのscheduleだけを外し、旧枠の保留ジョブを
+   確認してからWorkerを `MODE=live`、`LIVE_FACILITIES=kokusai,kurodake,mount-racey` にする。
+   旧cronとWorkerのライブ配信を並行させない。手動起動・既存資格情報・収集コードは維持する。
+   復旧はWorkerをshadowに戻して保留ジョブを確認してから、元のcronを戻す。
+
+## 確認できる記録
+
+実行枠は `JST日付/施設/予定時刻` で一意。SQLite Durable Objectに状態を7日保管し、
+Observabilityに予定時刻（`plannedAt`）、Cron起動（`cronStartedAt`）、GitHub送信（`dispatchAt`）、
+ジョブ開始（`startedAt`）、取得ステップ完了（`completedAt`）と成否を構造化ログで出す。
+時刻の数値はUnixミリ秒。受付後のポーリングは最大45分。`withheld` は取得値を公開できなかった状態で、
+`saved_or_duplicate` と区別される。
+
+429およびRetry-After付きの403は、Retry-Afterを尊重し、同日かつ予定から10分以内で最大3回再試行する。
+5xx・通信切断・タイムアウトは受付済みの可能性があるため、run IDまたは枠キー入りrun名で照合する。
+受付を確認できない場合は `unverified` として扱い、無条件に再送しない。送信直前の状態は永続化しており、
+プロセスの再起動後も照合から再開する。手動起動との重なりには既存の施設別concurrencyとDBの重複判定も適用される。
+
+1分トリガーは1,440起動/日。59施設×3回は177枠/日。1起動最大8枠・同時処理最大4枠とし、
+同時刻に集中した場合は複数分に分ける。予定から10分を超えた未送信枠は期限切れとする。
+無料枠の利用はアカウント内の既存使用量とGitHubランナー待ちを含め、shadowと試験実行で確認する。
