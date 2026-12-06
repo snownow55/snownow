@@ -23,43 +23,9 @@
 
 ## 開発Supabaseでの単発検証
 
-開発プロジェクト `viidjrhaoxcvunbfdbni` の公開マスターで施設ID `25` を確認済み。
-公開ビューに対象レコードがないことは、非公開の情報源がないことを証明しない。
-開発のSQL Editorで以下を読み、既存行がある場合は設定を確認して再利用する。
-
-```sql
-select id, resort_id, source_url, adapter_key, enabled, access_permission, publication_permission
-from snownow_private.official_sources where resort_id = 25;
-```
-
-未登録なら開発接続先を確認し、必要な検証時間だけ使用する情報源1件を用意する。
-開発の公開ゲートを有効にする場合、開発の公開APIを読める利用者に値が見える。
-運用担当者が検証中の公開範囲を確認した後、必要なら以下の開発専用SQLを1回実行する。
-既存行がある場合は挿入せず、別URLや他施設の設定は更新しない。
-
-```sql
-insert into snownow_private.official_sources
-  (resort_id, source_url, adapter_key, enabled, access_permission, publication_permission, permission_scope)
-select id, 'https://www.rinyu.co.jp/kurodake/', 'kurodake-html', true, 'allowed', 'allowed',
-       '開発Supabaseの単発検証専用。運用許可を示すものではない。'
-from public.resorts r
-where r.id = 25 and r.name = '大雪山黒岳スキー場' and r.is_active
-  and not exists (select 1 from snownow_private.official_sources s where s.resort_id = r.id)
-returning id, resort_id, source_url;
-```
-
-この試験用に新規登録した行は、検証後にそのIDを照合して無効にする。
-開発用管理キーはサーバーまたは実行端末の環境変数だけで扱う。
-`OFFICIAL_SUPABASE_URL` を開発URLに、`OFFICIAL_APPROVED_SOURCES` を
-`{"<開発の情報源ID>":"https://www.rinyu.co.jp/kurodake/"}` に設定し、
-`OFFICIAL_SUPABASE_SERVICE_KEY` に既存の開発用管理キーを安全に渡す。
-
-```sh
-node scripts/official-kurodake-preflight.ts development && npm run collect:official
-```
-
-公開APIの開発用 `official_morning_conditions?resort_id=eq.25` と開発URL上の一覧・詳細で
-照合する。公開画面を使うために必要な開発の公開ゲートは、試験データの扱いを確認してから設定する。
+開発プロジェクトでは2026年12月6日（JST）にマイグレーションと適用後監査が完了し、施設ID 25の
+HP情報源が無効状態で登録された。登録済みの情報源を再利用する。単発試験の条件と確認手順は
+[開発DBの単発試験手順](official-development-one-shot-tests.md) にまとめている。
 
 ## 本番反映は承認後
 

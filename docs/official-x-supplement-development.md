@@ -43,7 +43,8 @@ NEXT_PUBLIC_OFFICIAL_X_ENABLED=true npm run test:e2e -- tests/e2e/official-x-sno
 1. 対象が `viidjrhaoxcvunbfdbni` であることを確認し、黒岳HPの情報源と開発用の書き込み接続を
    [HP側の手順](kurodake-official-collection.md)で照合する。開発用管理キーを新規発行する前に、
    既存の運用端末・開発用Secretsを確認する。
-2. 承認後に開発DBだけへ `20261202000100_official_x_supplements.sql` を適用。
+2. `20261202000100` は2026年12月6日に開発DBへ適用済み。
+   [単発試験の記録と追加承認事項](official-development-one-shot-tests.md)を確認する。
    `snownow_private.official_x_sources` に黒岳HPの実際の情報源ID、照合済みのX数値ユーザーID、
    ハンドル、`allowed_fields = ARRAY['new_snow_cm']`、許諾根拠を登録する。
    自動取得・無料再掲載条件確認後、この開発試験の期間だけ許可・有効化する。
