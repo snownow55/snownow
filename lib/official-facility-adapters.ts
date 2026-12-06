@@ -136,7 +136,7 @@ function sapporoKokusai(body: unknown, fetched: Date) {
   };
 }
 
-function kurodake(body: unknown, fetched: Date, requirePublished = false) {
+function kurodake(body: unknown, fetched: Date) {
   if (typeof body !== "string") throw new Error("Expected HTML");
   const today = japanDate(fetched);
   const missing = { status: "missing", observation_date: today };
@@ -179,7 +179,7 @@ function kurodake(body: unknown, fetched: Date, requirePublished = false) {
   const notice = /<p\b[^>]*\bclass\s*=\s*["'][^"']*\btxt\b[^"']*["'][^>]*>([\s\S]*?)<\/p\s*>/gi;
   const notices = [...seasonal.matchAll(notice)];
   const snow = notices.length === 1 ? lines(notices[0][1]) : [];
-  const observationRows = snow.filter(row => /現在$/.test(row) && dateOn(row));
+  const observationRows = snow.filter(row => /現在$/.test(row));
   const stamp = observationRows.length === 1 && /^\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}(?:時(?:\d{1,2}分)?|:\d{2})\s*現在$/.test(observationRows[0])
     ? observationRows[0] : "";
   const observed = at(stamp, stamp);
@@ -201,7 +201,7 @@ function kurodake(body: unknown, fetched: Date, requirePublished = false) {
   const snowQuality = !quality || /^(?:[-−—–]+|未発表|未取得|不明|なし)$/.test(quality) ? null : quality;
   const hasSnow = (observationRows.length ? observed : seasonalPublication) && (depth || sinceYesterday || fresh || last24 || undefinedPeriod || snowQuality);
   const hasWeather = update && temp;
-  if (seasonalDate && hasSnow && (!requirePublished || seasonalPublication) && (!update || !hasWeather || seasonalDate >= update.date)) {
+  if (seasonalDate && hasSnow && (!update || !hasWeather || seasonalDate >= update.date)) {
     // One stored observation cannot represent a different weather bulletin's timestamp.
     const sameTimestamp = !!observed && hasWeather && update?.time === observed.time;
     return {
@@ -313,10 +313,8 @@ const kurodakeAdapter: Adapter = {
 };
 const adapters = new Map<string, Adapter>([
   ["kurodake-html", kurodakeAdapter],
-  ["kurodake-published-html", {
-    ...kurodakeAdapter,
-    parse: (body, fetched) => kurodake(body, fetched, true),
-  }],
+  // Retain the registered production adapter key. A dated observation is also valid.
+  ["kurodake-published-html", kurodakeAdapter],
   ["teine-html", html("サッポロテイネ", "https://sapporo-teine.com/snow/gelande-report", /^ゲレンデレポート/, four)],
   ["kiroro-html", html("キロロ", "https://www.kiroro.co.jp/ja/dashboard/", /^(?:ゲレンデ情報|ゲレンデコンディション|Snow Report)/i, four)],
   ["onze-html", html("オーンズ", "https://onze.jp/", /^(?:本日の)?営業情報/, { snow_depth, temperature, snow_quality })],

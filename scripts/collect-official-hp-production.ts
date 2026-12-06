@@ -11,8 +11,8 @@ const hpSourceAllowlist = {
   3: "https://suntec.yubari-mountracey.com/weather_traffic_test/",
 } as const;
 const targets = {
-  kurodake: { resortId: 26, sourceId: 2, key: "kurodake-published-html", requirePublished: true },
-  "mount-racey": { resortId: 4, sourceId: 3, key: "mount-racey-html", requirePublished: false },
+  kurodake: { resortId: 26, sourceId: 2, key: "kurodake-published-html" },
+  "mount-racey": { resortId: 4, sourceId: 3, key: "mount-racey-html" },
 } as const;
 
 function sharedSourceApproval(env: Readonly<Record<string, string | undefined>>, sourceId: keyof typeof hpSourceAllowlist) {
@@ -56,7 +56,7 @@ export async function collectProductionHp(
         && row.adapter_key === target.key && row.source_url === adapter.url ? row : null;
     },
     async store(source, observation) {
-      if (observation.status !== "success" || (target.requirePublished && !observation.published_at)) {
+      if (observation.status !== "success" || (!observation.observed_at && !observation.published_at)) {
         withheld = true;
         throw new Error("HP_READING_WITHHELD");
       }

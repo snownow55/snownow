@@ -26,7 +26,8 @@ export function OfficialConditions({ condition, now }: { condition?: OfficialCon
     {current && condition.new_snow_cm !== null && condition.snowfall_period && <p className="mt-1 text-[10px] text-slate-500">
       {t("新雪の観測期間：")}{t(condition.snowfall_period)}
     </p>}
-    {current && condition.observed_at && condition.source_url === "https://suntec.yubari-mountracey.com/weather_traffic_test/" &&
+    {current && condition.observed_at && (condition.source_url === "https://suntec.yubari-mountracey.com/weather_traffic_test/" ||
+      condition.source_url === "https://www.rinyu.co.jp/kurodake/") &&
       <p className="mt-2 text-[10px] text-slate-500">{t("情報時刻：")}{showTime(condition.observed_at)}</p>}
     {current && condition.published_at && <p aria-label={t("公式情報の発表日時")} className="mt-2 text-[10px] text-slate-500">
       {t("公式発表時刻：")}{showTime(condition.published_at)}

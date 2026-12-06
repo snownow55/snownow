@@ -56,13 +56,30 @@ test("only the production Mount Racey master can store current official data", a
   assert.deepEqual(prior.rows, []);
 });
 
-test("Kurodake does not attach the operations publication time to the seasonal reading", async () => {
-  const html = '<h2>本日の運行状況</h2><div>2026年12月6日</div><div>09:00更新</div><h3>天気情報</h3><div>気温：−6℃</div><h3>季節情報</h3><p class="txt">2026/12/6 7時現在<BR>積雪：225㎝</p>';
-  const current = await exercise("kurodake", html);
-  assert.equal(current.rows[0].temperature_c, -6);
-  assert.equal(current.rows[0].published_at, "2026-12-06T00:00:00.000Z");
-  assert.equal(current.rows[0].snow_depth_cm, null);
-  const observedOnly = await exercise("kurodake", html.replace("09:00更新", ""));
-  assert.equal(observedOnly.result.result, "withheld");
-  assert.deepEqual(observedOnly.rows, []);
+test("Kurodake accepts current seasonal snow with an observation time and no publication time", async () => {
+  const html = '<h2>本日の運行状況</h2><div>2026年12月6日</div><div>07:00更新</div><h3>天気情報</h3><div>気温：−6℃</div><h3>季節情報</h3><p class="txt">2026/12/6 7時現在<BR>積雪：225㎝<BR>雪質：パウダー</p>';
+  for (const source of [html, html.replace("07:00更新", "")]) {
+    const current = await exercise("kurodake", source);
+    assert.equal(current.result.result, "saved");
+    assert.equal(current.rows[0].observed_at, "2026-12-05T22:00:00.000Z");
+    assert.equal(current.rows[0].published_at, null);
+    assert.equal(current.rows[0].snow_depth_cm, 225);
+    assert.equal(current.rows[0].official_snow_quality, "パウダー");
+  }
+  assert.equal((await exercise("kurodake", html)).rows[0].temperature_c, -6);
+  assert.equal((await exercise("kurodake", html.replace("07:00更新", "09:00更新"))).rows[0].temperature_c, null);
+
+  const undatedWithPublication = html.replace("2026/12/6 7時現在", "7時現在<BR>発表日時：2026/12/6 07:05");
+  assert.equal((await exercise("kurodake", undatedWithPublication)).rows[0].snow_depth_cm, null);
+
+  for (const stamp of ["2026/12/5 7時現在", "7時現在", "2026/12/6 23時現在"]) {
+    const outdated = html.replace("2026/12/6 7時現在", stamp);
+    const weatherOnly = await exercise("kurodake", outdated);
+    assert.equal(weatherOnly.rows[0].temperature_c, -6);
+    assert.equal(weatherOnly.rows[0].snow_depth_cm, null);
+    assert.equal(weatherOnly.rows[0].official_snow_quality, null);
+    const noCurrentTimestamp = await exercise("kurodake", outdated.replace("07:00更新", ""));
+    assert.equal(noCurrentTimestamp.result.result, "withheld");
+    assert.deepEqual(noCurrentTimestamp.rows, []);
+  }
 });
