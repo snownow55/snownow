@@ -108,14 +108,18 @@ jobs:
         with:
           node-version: '24'
       - name: Validate the approved run window
+        id: approval
         run: |
           node --input-type=module <<'NODE'
-          import { readFileSync } from "node:fs";
-          const stamp = readFileSync(".github/official-development/kurodake-hp-trial-expires-utc", "utf8").trim();
+          import { appendFileSync, readFileSync } from "node:fs";
+          const [stamp, mountId, ...extra] = readFileSync(".github/official-development/kurodake-hp-trial-expires-utc", "utf8").trim().split(/\r?\n/);
           const expires = Date.parse(stamp);
           if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(stamp) ||
               !Number.isFinite(expires) || expires <= Date.now() || expires - Date.now() > 3600000)
             throw new Error("HP trial authorization window is missing, invalid or expired.");
+          if (extra.length || (mountId && (!/^[1-9]\d*$/.test(mountId) || mountId === "1" || !Number.isSafeInteger(Number(mountId)))))
+            throw new Error("Invalid Mount Racey development source ID.");
+          appendFileSync(process.env.GITHUB_OUTPUT, "mount_source_id=" + (mountId ?? "") + "\n");
           NODE
       - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Collect the approved HP reading once
@@ -124,4 +128,5 @@ jobs:
           OFFICIAL_SUPABASE_SERVICE_KEY: ${{ secrets.OFFICIAL_SUPABASE_SERVICE_KEY }}
           OFFICIAL_APPROVED_SOURCES: '{"1":"https://www.rinyu.co.jp/kurodake/"}'
           OFFICIAL_HP_TRIAL_APPROVED: 'true'
+          OFFICIAL_MOUNT_RACEY_TRIAL_SOURCE_ID: ${{ steps.approval.outputs.mount_source_id }}
         run: node scripts/collect-kurodake-hp-development.ts

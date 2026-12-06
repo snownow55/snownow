@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { collectOfficialConditions, createCollectionStore, type CollectionStore } from "../lib/official-collector.ts";
+import { facilityAdapter } from "../lib/official-facility-adapters.ts";
 import { kurodakeConfiguration, kurodakeUrl, validateKurodakeSource } from "./official-kurodake-preflight.ts";
 
 export async function collectKurodakeHpTrial(
@@ -20,7 +21,7 @@ export async function collectKurodakeHpTrial(
       }
       return store.store(source, observation);
     },
-  }, options);
+  }, { ...options, requirePublished: true });
   return withheld ? { id: sourceId, result: withheld } : result;
 }
 
@@ -33,9 +34,26 @@ async function main() {
       ...init, redirect: "error", signal: AbortSignal.timeout(10_000),
     }) },
   });
-  const result = await collectKurodakeHpTrial(sourceId, resortId, createCollectionStore(client));
+  const store = createCollectionStore(client);
+  const result = await collectKurodakeHpTrial(sourceId, resortId, store);
   console.log(JSON.stringify(result));
   if (!["saved", "duplicate"].includes(result.result)) process.exitCode = 1;
+
+  const mountId = process.env.OFFICIAL_MOUNT_RACEY_TRIAL_SOURCE_ID;
+  if (!mountId) return;
+  const adapter = facilityAdapter("mount-racey-html");
+  if (!adapter || !/^[1-9]\d*$/.test(mountId) || !Number.isSafeInteger(Number(mountId)) || Number(mountId) === sourceId) {
+    throw new Error("MOUNT_RACEY_TRIAL_SOURCE_ID_INVALID");
+  }
+  const [mount] = await collectOfficialConditions([{ id: Number(mountId), url: adapter.url }], {
+    async loadSource(id) {
+      const source = await store.loadSource(id);
+      return source?.resort_id === 11 && source.adapter_key === "mount-racey-html" ? source : null;
+    },
+    store: store.store,
+  });
+  console.log(JSON.stringify(mount));
+  if (!["saved", "duplicate"].includes(mount.result) || mount.failure) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

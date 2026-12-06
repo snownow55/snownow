@@ -8,7 +8,7 @@ type Adapter = {
   resortName: string;
   url: string;
   format: FacilityFormat;
-  parse(body: unknown, fetched: Date): Record<string, unknown>;
+  parse(body: unknown, fetched: Date, requirePublished?: boolean): Record<string, unknown>;
 };
 const labels = {
   snowfall_24h: /^(?:24時間(?:降雪量?|積雪量)|SNOW LAST 24h|24h(?:降雪量?)?)\s*[:：]?\s*/i,
@@ -136,7 +136,7 @@ function sapporoKokusai(body: unknown, fetched: Date) {
   };
 }
 
-function kurodake(body: unknown, fetched: Date) {
+function kurodake(body: unknown, fetched: Date, requirePublished = false) {
   if (typeof body !== "string") throw new Error("Expected HTML");
   const today = japanDate(fetched);
   const missing = { status: "missing", observation_date: today };
@@ -201,7 +201,7 @@ function kurodake(body: unknown, fetched: Date) {
   const snowQuality = !quality || /^(?:[-−—–]+|未発表|未取得|不明|なし)$/.test(quality) ? null : quality;
   const hasSnow = (observationRows.length ? observed : seasonalPublication) && (depth || sinceYesterday || fresh || last24 || undefinedPeriod || snowQuality);
   const hasWeather = update && temp;
-  if (seasonalDate && hasSnow && (!update || !hasWeather || seasonalDate >= update.date)) {
+  if (seasonalDate && hasSnow && (!requirePublished || seasonalPublication) && (!update || !hasWeather || seasonalDate >= update.date)) {
     // One stored observation cannot represent a different weather bulletin's timestamp.
     const sameTimestamp = !!observed && hasWeather && update?.time === observed.time;
     return {

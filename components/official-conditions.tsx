@@ -30,6 +30,8 @@ export function OfficialConditions({ condition, now }: { condition?: OfficialCon
       新雪量（{supplemental.period}、{supplemental.information_date}基準）：{showTime(supplemental.published_at)} 発表 ·{" "}
       <a href={supplemental.source_url} target="_blank" rel="noopener noreferrer" className="text-brand underline">公式Xの元投稿</a>
     </p>}
+    {current && condition.observed_at && condition.source_url === "https://suntec.yubari-mountracey.com/weather_traffic_test/" &&
+      <p className="mt-2 text-[10px] text-slate-500">情報時刻：{showTime(condition.observed_at)}</p>}
     {current && condition.published_at && <p aria-label="公式情報の発表日時" className="mt-2 text-[10px] text-slate-500">
       公式発表時刻：{showTime(condition.published_at)}
     </p>}
