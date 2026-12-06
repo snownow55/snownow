@@ -2,7 +2,9 @@ name: Check official development database (read only)
 on:
   push:
     branches: [feat/kurodake-official-conditions]
-    paths: [.github/workflows/check-official-development-readonly.yml]
+    paths:
+      - .github/workflows/check-official-development-readonly.yml
+      - .github/official-development/kurodake-hp-trial-expires-utc
 permissions:
   contents: read
 jobs:
@@ -55,6 +57,13 @@ jobs:
               if (probe.data !== null) throw new Error("UNEXPECTED_RPC_DATA");
               console.log("DEVELOPMENT_SERVICE_READ_OK");
             }
+            const configured = await request("rpc/get_official_collection_source", {
+              method: "POST", body: JSON.stringify({ p_source_id: 1 }),
+            });
+            if (!configured.ok || configured.data?.id !== 1 || configured.data?.resort_id !== 25
+              || configured.data?.source_url !== expectedUrl || configured.data?.adapter_key !== "kurodake-html")
+              throw new Error("KURODAKE_DEV_SOURCE_MISMATCH");
+            console.log("KURODAKE_DEV_SOURCE_IDENTITY_OK");
             // Use normal PostgREST schema selection only if the project already exposes this schema.
             const rows = await request("official_sources?select=id,source_url,adapter_key,enabled,access_permission,publication_permission&resort_id=eq.25", {
               profile: "snownow_private",
@@ -78,3 +87,41 @@ jobs:
             process.exitCode = 1;
           }
           NODE
+  kurodake-hp-trial:
+    if: >-
+      github.event_name == 'push' && github.run_attempt == 1 &&
+      github.repository == 'snownow55/snownow' &&
+      github.ref == 'refs/heads/feat/kurodake-official-conditions' &&
+      github.event.head_commit.message == 'Run approved Kurodake development HP trial'
+    environment: official-development
+    concurrency:
+      group: kurodake-development-hp-trial
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - name: Validate the approved run window
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const stamp = readFileSync(".github/official-development/kurodake-hp-trial-expires-utc", "utf8").trim();
+          const expires = Date.parse(stamp);
+          if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(stamp) ||
+              !Number.isFinite(expires) || expires <= Date.now() || expires - Date.now() > 3600000)
+            throw new Error("HP trial authorization window is missing, invalid or expired.");
+          NODE
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Collect the approved HP reading once
+        env:
+          OFFICIAL_SUPABASE_URL: ${{ vars.OFFICIAL_SUPABASE_URL }}
+          OFFICIAL_SUPABASE_SERVICE_KEY: ${{ secrets.OFFICIAL_SUPABASE_SERVICE_KEY }}
+          OFFICIAL_APPROVED_SOURCES: '{"1":"https://www.rinyu.co.jp/kurodake/"}'
+          OFFICIAL_HP_TRIAL_APPROVED: 'true'
+        run: node scripts/collect-kurodake-hp-development.ts
