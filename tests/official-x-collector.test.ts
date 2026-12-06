@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { collectWithX, parseXTimeline, type XClaim, type XReading, type XStore } from "../lib/official-x-collector.ts";
 import type { CollectionStore } from "../lib/official-collector.ts";
+import { checkOnlyHpStore } from "../scripts/collect-official-x-development.ts";
 import { isCurrentXSnowfall } from "../lib/official-x-snowfall.ts";
 
 const now = () => new Date("2026-12-02T08:46:00+09:00");
@@ -16,7 +17,7 @@ const html = (snow="") => '<h2>本日の運行状況</h2><div>2026年12月2日</
   + '<h3>運行状況</h3><h3>天気情報</h3><div>温度：-9℃</div>'
   + (snow ? `<h3>季節情報</h3><p class="txt">2026/12/2 7時現在<BR>${snow}</p>` : "");
 
-async function run(body: string, output: unknown, options: { enabled?: boolean; refused?: boolean; outage?: boolean } = {}) {
+async function run(body: string, output: unknown, options: { enabled?: boolean; refused?: boolean; outage?: boolean; trial?: boolean } = {}) {
   const captured: (XReading | null)[]=[];
   let requests=0;
   const hp: CollectionStore={
@@ -30,7 +31,7 @@ async function run(body: string, output: unknown, options: { enabled?: boolean; 
     claim: async () => options.refused ? null : claim,
     finish: async (_, __, value) => {captured.push(value);},
   };
-  const result = await collectWithX(source,hp,x,{
+  const result = await collectWithX(source,options.trial ? checkOnlyHpStore(hp) : hp,x,{
     hpRequest: async (url, init) => {
       assert.equal(url,source.hpUrl);
       assert.equal(new Headers(init?.headers).has("Authorization"),false);
@@ -44,6 +45,7 @@ async function run(body: string, output: unknown, options: { enabled?: boolean; 
       assert.equal(url.searchParams.get("max_results"),"5");
       assert.equal(url.searchParams.get("start_time"),"2026-12-01T15:00:00.000Z");
       assert.equal(url.searchParams.has("pagination_token"),false);
+      assert.match(url.searchParams.get("post.fields") ?? "", /author_id/);
       assert.equal(init?.redirect,"error");
       assert.equal(new Headers(init?.headers).get("Authorization"),"Bearer fake-token");
       return options.outage ? new Response(null,{status:429}) : Response.json(output);
@@ -82,6 +84,7 @@ test("removed, stale, future, mismatched and ambiguous values are never mixed in
   assert.equal(parseXTimeline(response(post({text:"12月1日\n昨日からの降雪：10cm"})),claim,now()),null);
   assert.equal(parseXTimeline(response(post({created_at:"2026-12-02T00:00:00Z"})),claim,now()),null);
   assert.equal(parseXTimeline(response(post({withheld:{scope:"tweet"}})),claim,now()),null);
+  assert.throws(() => parseXTimeline(response(post({author_id:undefined})),claim,now()),/INVALID_X_POST/);
   assert.throws(() => parseXTimeline(response(post({author_id:"999"})),claim,now()),/INVALID_X_POST/);
   assert.throws(() => parseXTimeline(response(...Array(6).fill(post())),claim,now()),/INVALID_X_RESPONSE/);
   const outage=await run(html(),response(),{outage:true});
@@ -98,4 +101,15 @@ test("public X snowfall expires independently of the official HP row", () => {
   };
   assert.equal(isCurrentXSnowfall(row,now()),true);
   assert.equal(isCurrentXSnowfall(row,new Date(row.expires_at)),false);
+});
+
+test("the development trial rechecks HP without storing or supplementing missing HP data", async () => {
+  const success = await run(html(), response(post()), { trial: true });
+  assert.equal(success.requests, 1);
+  assert.equal(success.result.hp.result, "duplicate");
+  const zero = await run(html("昨日からの降雪：0cm"), response(post()), { trial: true });
+  assert.equal(zero.requests, 0);
+  const missing = await run("<h2>掲示なし</h2>", response(post()), { trial: true });
+  assert.equal(missing.requests, 0);
+  assert.equal(missing.result.hp.result, "database_error");
 });

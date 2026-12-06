@@ -1,9 +1,10 @@
 # 公式X補完基盤の開発検証
 
 公式HPのアダプター、保存RPC、公開ビューと札幌国際の専用ジョブは従来どおり。
-新しい開発ワーカーのみ、既存コレクターが対象HPの当日結果を正常に保存し、
-新雪量がNULLだったときにXを照会する。HPの0 cmも有効。HPが休場、日付切れ、取得失敗、
-DBエラーの場合や、許可されていない施設はXに照会しない。
+開発単発ワーカーは、別のHP単発試験で保存された当日の発表時刻付き公開値を前提とする。
+公式HPを再確認し、HP観測の保存・上書きをせず、新雪量が欠損するときだけXを照会する。
+HPの0 cmも有効。休場、日付切れ、取得失敗、DBエラーや許可されていない施設ではXに照会しない。
+単発試験の設定・起動・終了は [公式取得のロールアウト手順](official-collection-rollout.md) を参照。
 
 開発ワーカーの実動作対象は黒岳（施設ID 25）。収集ロジック、施設設定、確保RPC、公開ビューは
 施設IDで分離している。士別日向、ぴっぷ、Fu’sも個別許諾、公式ユーザーIDの照合、
@@ -40,22 +41,9 @@ NEXT_PUBLIC_OFFICIAL_X_ENABLED=true npm run test:e2e -- tests/e2e/official-x-sno
 
 ## 承認後の開発ホスト単発検証
 
-1. 対象が `viidjrhaoxcvunbfdbni` であることを確認し、黒岳HPの情報源と開発用の書き込み接続を
-   [HP側の手順](kurodake-official-collection.md)で照合する。開発用管理キーを新規発行する前に、
-   既存の運用端末・開発用Secretsを確認する。
-2. `20261202000100` は2026年12月6日に開発DBへ適用済み。
-   [単発試験の記録と追加承認事項](official-development-one-shot-tests.md)を確認する。
-   `snownow_private.official_x_sources` に黒岳HPの実際の情報源ID、照合済みのX数値ユーザーID、
-   ハンドル、`allowed_fields = ARRAY['new_snow_cm']`、許諾根拠を登録する。
-   自動取得・無料再掲載条件確認後、この開発試験の期間だけ許可・有効化する。
-3. 既存の開発環境から `OFFICIAL_SUPABASE_URL`、`OFFICIAL_SUPABASE_SERVICE_KEY`、
-   `OFFICIAL_APPROVED_SOURCES` を、保護済みの `X_API_BEARER_TOKEN` とともにプロセスへ渡す。
-   承認後の1回だけ `OFFICIAL_X_LIVE_APPROVED=true` として、上記の予定時刻から20分以内に
-   `node scripts/collect-official-x-development.ts` を実行する。秘密値はコマンド本文・履歴・ログに出さない。
-   GitHub Actionsを使う場合も、環境変数の承認フラグと手動入力 `live=true` の両方が必要。
-   GitHubのworkflow_dispatchが既定ブランチ上の定義を要求する場合は、mainを変えず運用端末で実行する。
-4. 開発公開ビュー、一覧、詳細で元投稿の値・期間・時刻・出典と照合する。試験後は承認フラグを解除。
-   札幌国際のジョブを起動する必要はない。
+[開発単発試験の設定・起動・終了手順](official-collection-rollout.md#開発での黒岳x単発試験)に従う。
+既存の開発用EnvironmentとXトークンを使用し、設定値・トークンをログに出さない。
+検証後は公開・取得ゲートを閉じ、照会枠と観測記録を保持する。
 
 31日で黒岳1施設・最大465投稿。US$0.005/投稿なら通常の投稿読み取り分はUS$2.325以下
 （重複課金控除前、ユーザーID照会、税、為替は別）。新しい施設を有効にする前に全施設の

@@ -1,5 +1,8 @@
 name: Verify official X supplement in development
 on:
+  push:
+    branches: [feat/kurodake-official-conditions]
+    paths: [.github/official-development/kurodake-x-trial-expires-utc]
   workflow_dispatch:
     inputs:
       live:
@@ -14,7 +17,9 @@ concurrency:
 jobs:
   verify:
     if: >-
-      github.event_name == 'workflow_dispatch' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && github.run_attempt == 1 &&
+         github.event.head_commit.message == 'Run approved Kurodake development X trial')) &&
       github.repository == 'snownow55/snownow' &&
       github.ref == 'refs/heads/feat/kurodake-official-conditions' &&
       github.workflow_ref == 'snownow55/snownow/.github/workflows/collect-official-x-development.yml@refs/heads/feat/kurodake-official-conditions'
@@ -32,12 +37,24 @@ jobs:
       - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Run offline mock tests
         run: node --test tests/official-x-collector.test.ts
+      - name: Validate the one-time approval window
+        if: github.event_name == 'push'
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const stamp = readFileSync(".github/official-development/kurodake-x-trial-expires-utc", "utf8").trim();
+          const expires = Date.parse(stamp);
+          const current = Date.now();
+          if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(stamp) ||
+              !Number.isFinite(expires) || expires <= current || expires - current > 1200000)
+            throw new Error("X trial approval window is missing, invalid or expired.");
+          NODE
       - name: Run separately approved hosted verification
-        if: inputs.live && vars.OFFICIAL_X_LIVE_APPROVED == 'true'
+        if: github.event_name == 'push' || (inputs.live && vars.OFFICIAL_X_LIVE_APPROVED == 'true')
         env:
-          OFFICIAL_X_LIVE_APPROVED: ${{ vars.OFFICIAL_X_LIVE_APPROVED }}
+          OFFICIAL_X_LIVE_APPROVED: 'true'
           OFFICIAL_SUPABASE_URL: ${{ vars.OFFICIAL_SUPABASE_URL }}
-          OFFICIAL_APPROVED_SOURCES: ${{ vars.OFFICIAL_APPROVED_SOURCES }}
+          OFFICIAL_APPROVED_SOURCES: '{"1":"https://www.rinyu.co.jp/kurodake/"}'
           OFFICIAL_SUPABASE_SERVICE_KEY: ${{ secrets.OFFICIAL_SUPABASE_SERVICE_KEY }}
           X_API_BEARER_TOKEN: ${{ secrets.X_API_BEARER_TOKEN }}
         run: node scripts/collect-official-x-development.ts

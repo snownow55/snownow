@@ -28,7 +28,7 @@ export function parseXTimeline(body: unknown, claim: XClaim, now: Date): XReadin
   for (const post of posts) {
     if (!post || typeof post.id !== "string" || !idPattern.test(post.id)
       || typeof post.text !== "string" || typeof post.created_at !== "string"
-      || (post.author_id !== undefined && post.author_id !== claim.user_id)) throw new Error("INVALID_X_POST");
+      || post.author_id !== claim.user_id) throw new Error("INVALID_X_POST");
     if (post.withheld || post.referenced_tweets?.some((reference: { type: string }) => reference.type !== "quoted")) continue;
     const published = new Date(post.created_at);
     if (!Number.isFinite(published.getTime()) || published > now || japanDate(published) !== claim.day) continue;
@@ -57,7 +57,7 @@ export async function requestXReading(claim: XClaim, bearer: string, request: ty
   const endpoint = new URL("https://api.x.com/2/users/" + claim.user_id + "/tweets");
   endpoint.search = new URLSearchParams({
     start_time: new Date(claim.day + "T00:00:00+09:00").toISOString(),
-    max_results: "5", exclude: "replies,retweets", "post.fields": "created_at,text,withheld",
+    max_results: "5", exclude: "replies,retweets", "post.fields": "author_id,created_at,text,withheld,referenced_tweets",
   }).toString();
   const reply = await request(endpoint, {
     redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000),

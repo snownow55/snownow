@@ -1,7 +1,19 @@
+import { pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
-import { createCollectionStore } from "../lib/official-collector.ts";
+import { createCollectionStore, type CollectionStore } from "../lib/official-collector.ts";
 import { collectWithX, xSlots, type XClaim, type XStore } from "../lib/official-x-collector.ts";
 import { kurodakeConfiguration, kurodakeUrl, validateKurodakeSource } from "./official-kurodake-preflight.ts";
+
+// Let the existing collector normalize the freshly read HP data without writing it.
+export function checkOnlyHpStore(store: Pick<CollectionStore, "loadSource">): CollectionStore {
+  return {
+    loadSource: id => store.loadSource(id),
+    async store(_, observation) {
+      if (observation.status !== "success") throw new Error("CURRENT_HP_READING_REQUIRED");
+      return "duplicate";
+    },
+  };
+}
 
 async function main() {
   // Independently require the explicit approval flag inside the process.
@@ -16,6 +28,7 @@ async function main() {
     }) },
   });
   const hpStore = createCollectionStore(client);
+  if (sourceId !== 1 || resortId !== 25) throw new Error("X_TRIAL_SOURCE_MISMATCH");
   validateKurodakeSource(await hpStore.loadSource(sourceId), sourceId, resortId);
   const xStore: XStore = {
     async claim(source) {
@@ -38,13 +51,18 @@ async function main() {
       if (error || data !== true) throw new Error("X_FINISH_RPC_FAILED");
     },
   };
-  const result = await collectWithX({ resortId, hpUrl: kurodakeUrl, hpSourceId: sourceId }, hpStore, xStore,
+  const result = await collectWithX({ resortId, hpUrl: kurodakeUrl, hpSourceId: sourceId }, checkOnlyHpStore(hpStore), xStore,
     { hpRequest: fetch, xRequest: fetch, bearer });
-  console.log(JSON.stringify(result));
+  console.log(JSON.stringify({
+    hp: { ...result.hp, result: result.hp.result === "duplicate" ? "checked_no_write" : result.hp.result },
+    x: result.x,
+  }));
   if (!["saved", "duplicate"].includes(result.hp.result) || result.hp.failure || result.x === "request_failed") process.exitCode = 1;
 }
 
-main().catch(() => {
-  console.error("Official X development collection stopped. Verify approval, credentials, and the development source configuration.");
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(() => {
+    console.error("Official X development collection stopped. Verify approval, credentials, and the development source configuration.");
+    process.exitCode = 1;
+  });
+}
