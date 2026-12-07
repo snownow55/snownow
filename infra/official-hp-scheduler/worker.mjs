@@ -9,6 +9,9 @@ const monitorWindow = 45 * minute;
 export default {
   async scheduled(event, env) {
     await env.SCHEDULER.getByName("official-hp").tick(event.scheduledTime);
+    if (env.MODE === "shadow") {
+      console.log(JSON.stringify({ state: "shadow_tick", cronScheduledAt: event.scheduledTime, checkedAt: Date.now() }));
+    }
   },
 };
 
