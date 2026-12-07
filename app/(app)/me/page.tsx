@@ -42,6 +42,11 @@ async function profileImage(file: File): Promise<string> {
 }
 
 function AccountPage({ userId }: { userId: string }) {
+  useEffect(() => {
+    if (window.location.hash === "#favorites") {
+      document.getElementById("favorites")?.scrollIntoView();
+    }
+  }, []);
   const { locale, t, resortName } = useLanguage();
   const master = useResortMaster();
   const [revision, setRevision] = useState(0);
