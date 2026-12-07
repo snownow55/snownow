@@ -22,7 +22,8 @@ Cloudflareから既存のGitHub手動ワークフローを起動する。Supabas
    一時的な時刻表に設定し、それ以外のライブ枠を含めずに試験する。完了後はshadow設定に戻す。
 5. 3施設の保存・公開確認後、切替時刻を決める。対応するGitHubのscheduleだけを外し、旧枠の保留ジョブを
    確認してからWorkerを `MODE=live`、`LIVE_FACILITIES=kokusai,kurodake,mount-racey` にする。
-   旧cronとWorkerのライブ配信を並行させない。手動起動・既存資格情報・収集コードは維持する。
+   朝の途中で移行するときは `LIVE_START_DATE` に翌日のJST日付（YYYY-MM-DD）を指定し、
+   切替当日の残り枠をshadowにする。旧cronとWorkerのライブ配信を並行させない。手動起動・既存資格情報・収集コードは維持する。
    復旧はWorkerをshadowに戻して保留ジョブを確認してから、元のcronを戻す。
 
 ## 確認できる記録

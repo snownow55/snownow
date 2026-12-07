@@ -106,3 +106,15 @@ test("an ambiguous failure is reconciled without resending", async (t) => {
   await run.tick(scheduled + 45 * minute);
   assert.equal(run.load().state, "unverified");
 });
+
+
+test("the live start date leaves cutover-day slots in shadow", async (t) => {
+  const env = { MODE: "live", LIVE_FACILITIES: "kurodake", LIVE_START_DATE: "2026-12-08", GITHUB_DISPATCH_TOKEN: "fixture" };
+  const run = fixture(t, env, () => new Response(null, { status: 204 }));
+  await run.tick();
+  assert.equal(run.load().state, "shadow");
+  assert.equal(run.requests.length, 0);
+  await run.tick(scheduled + 24 * 60 * minute);
+  assert.equal(run.requests.length, 1);
+  assert.equal(run.requests[0].body.inputs.slot, "2026-12-08/kurodake/07:35");
+});
