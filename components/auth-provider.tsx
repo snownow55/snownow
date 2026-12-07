@@ -73,6 +73,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             <span role="status">{t("確認中…")}</span>
           ) : user ? (
             <div className="flex flex-wrap items-center gap-3">
+              <Link href="/me" className="inline-flex min-h-11 items-center underline">{t("マイページ")}</Link>
               <span className="max-w-48 truncate">
                 {user.email_confirmed_at ? t("ログイン中") : t("メール確認待ち")}：
                 {user.email}

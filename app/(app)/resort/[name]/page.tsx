@@ -4,6 +4,7 @@ import { useLanguage } from "@/components/language-provider";
 import { useAuth } from "@/components/auth-provider";
 import { PostSafetyActions } from "@/components/content-safety";
 import { useContentSafetyRevision } from "@/lib/use-content-safety";
+import { PostLike, usePostReactions } from "@/components/post-like";
 import { OwnerPostActions } from "@/components/owner-post-actions";
 import { safeHomeReturn } from "@/lib/home-return";
 import { PrototypeNotice } from "@/components/prototype-notice";
@@ -99,6 +100,8 @@ function ResortPageContent() {
   return () => { active = false; };
 }, [canonicalName, revision, postDay, scope]);
 
+  const reactions = usePostReactions(posts.map((post) => post.id), user?.id ?? "", revision);
+
   if (master.loading) return <p role="status" className="p-6">{t("スキー場を読み込んでいます…")}</p>;
   if (master.error) return <PageShell className="p-6">
     <p role="alert" className="ui-error">{t(master.error)}</p>
@@ -146,6 +149,7 @@ function ResortPageContent() {
           </span>
         </div>
 
+        {reactions.failed && <p role="status" className="text-xs">{t("いいねを読み込めませんでした。")}</p>}
         {postsLoading ? <p role="status">{t("投稿情報を読み込んでいます…")}</p> : postsError ? <p role="alert" className="ui-error">{t(postsError)}</p> : posts.length === 0 ? (
           <div className="ui-card p-6 text-center">
             <p className="font-semibold">
@@ -158,7 +162,9 @@ function ResortPageContent() {
           </div>
         ) : (
           <div className="space-y-4">
-            {posts.map((post) => (
+            {posts.map((post) => {
+              const reaction = reactions.rows.get(post.id);
+              return (
               <article
                 key={post.id}
                 className="ui-card p-5"
@@ -214,10 +220,11 @@ function ResortPageContent() {
                     </p>
                   </div>
                 )}
+                {reaction && <PostLike reaction={reaction} onSaved={reactions.update} />}
                 <PostSafetyActions postId={post.id} isOwn={!!user && ownership?.userId===user.id && ownership.ids.includes(post.id)} />
                 {user && ownership?.userId===user.id && ownership.ids.includes(post.id) && <OwnerPostActions key={`${user.id}:${post.id}:${post.updatedAt}`} id={post.id} initial={{area:post.area,snow_type:post.snowType,snowfall:post.snowfall,roughness:post.roughness,crowd:post.crowd,comment:post.comment}} onChanged={()=>setRevision(v=>v+1)}/>}
               </article>
-            ))}
+            ); })}
           </div>
         )}
 

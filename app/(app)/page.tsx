@@ -1,4 +1,5 @@
 "use client";
+import { usePostReactions } from "@/components/post-like";
 import { useLanguage } from "@/components/language-provider";
 
 import Link from "next/link";
@@ -87,6 +88,11 @@ function Home() {
   }));
   const query = searchText(search.trim());
   const visibleResorts = resorts.filter((resort) => [resort.name, resort.display_name, englishResortName(resort.name) ?? "", Object.hasOwn(RESORT_READINGS, resort.name) ? RESORT_READINGS[resort.name] : ""].some((name) => searchText(name).includes(query)));
+
+  const reactions = usePostReactions(tab === "live" ? visibleResorts.flatMap((resort) => {
+    const post = summaries.get(resort.name)?.latest;
+    return post ? [post.id] : [];
+  }) : [], preferences.user?.id ?? "", postKey);
 
   useEffect(() => {
     if (tab !== "live" || !postDay || !resortsInRegion.length) return;
@@ -211,6 +217,7 @@ function Home() {
             {tab === "live" && <p className="mb-2 text-[10px] text-slate-500">{t("各エリア内の最新投稿順：ユーザー投稿日時順（公式発表順ではありません）")}</p>}
             {tab === "live" && sortOrder === "latest" && postsLoading && <p role="status" className="mb-3 text-xs text-slate-600">{t("最新投稿順を読み込んでいます…")}</p>}
             {tab === "live" && sortOrder === "latest" && postsError && <p className="mb-3 text-xs text-amber-900">{t("最新投稿順を取得できないため、五十音順で表示しています。")}</p>}
+            {reactions.failed && <p role="status" className="mb-2 text-xs text-slate-600">{t("いいねを読み込めませんでした。")}</p>}
             {postsError && <p role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t(postsError)}</p>}
             {master.data && (allRegions || selectedRegion) && !resorts.length && <p className="text-sm text-slate-600">{t("このエリアには現在投稿できるスキー場がありません。")}</p>}
 
@@ -223,7 +230,8 @@ function Home() {
                 <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   {visible.map((resort) => tab === "morning"
                     ? <MorningResortCard key={resort.name} resort={resort} returnTo={returnTo} condition={official.rows.find((row) => row.resort_id === resort.id)} now={official.now} />
-                    : <ResortLiveCard key={resort.name} resort={resort} returnTo={returnTo} summary={summaries.get(resort.name)} postsLoading={postsLoading} postsError={postsError} />)}
+                    : <ResortLiveCard key={resort.name} resort={resort} returnTo={returnTo} summary={summaries.get(resort.name)} postsLoading={postsLoading} postsError={postsError}
+                      reactions={reactions.rows} onReaction={reactions.update} />)}
                 </div>
               </section>;
             })}
