@@ -190,7 +190,7 @@ function AccountPage({ userId }: { userId: string }) {
     </section>
 
     <section className="ui-card space-y-3 p-4">
-      <h2 className="font-bold">{t("お気に入りスキー場")}</h2>
+      <h2 id="favorites" tabIndex={-1} className="font-bold">{t("お気に入りスキー場")}</h2>
       {favoriteIds ? <>
         <ul className="divide-y">
           {favoriteIds.map((id) => {
@@ -251,10 +251,15 @@ function AccountPage({ userId }: { userId: string }) {
 }
 
 export default function MyPage() {
-  const { user, loading } = useAuth();
+  const { user, loading, logout } = useAuth();
+  const [logoutFailed, setLogoutFailed] = useState(false);
   const { t } = useLanguage();
   return <PageShell>{loading ? <p role="status" className="p-4">{t("読み込み中…")}</p>
-    : user && !user.is_anonymous ? <AccountPage key={user.id} userId={user.id} />
+    : user && !user.is_anonymous ? <><AccountPage key={user.id} userId={user.id} />
+      <div className="p-4">
+        <button type="button" className="ui-secondary" onClick={async () => setLogoutFailed(!(await logout()))}>{t("ログアウト")}</button>
+        {logoutFailed && <p role="alert">{t("ログアウトに失敗しました。もう一度お試しください。")}</p>}
+      </div></>
     : <div className="space-y-3 p-4"><h1 className="text-2xl font-bold">{t("マイページ")}</h1>
       <Link href="/login?next=%2Fme" className="ui-primary">{t("ログインしてマイページを開く")}</Link></div>}</PageShell>;
 }
