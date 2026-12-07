@@ -1,4 +1,6 @@
 -- Account-owned additions. Existing public posts, collection, and Auth contracts are preserved.
+BEGIN;
+
 CREATE FUNCTION snownow_private.my_page_user() RETURNS uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' SET row_security=off AS $$
   SELECT id FROM auth.users WHERE id=auth.uid() AND is_anonymous IS FALSE
@@ -123,3 +125,5 @@ REVOKE ALL ON FUNCTION public.snow_post_reactions(bigint[]),public.set_snow_post
 GRANT EXECUTE ON FUNCTION public.snow_post_reactions(bigint[]) TO anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.set_snow_post_like(bigint,boolean),public.my_snow_season(),
   public.my_snow_posts(date,integer) TO authenticated;
+
+COMMIT;
