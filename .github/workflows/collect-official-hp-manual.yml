@@ -1,28 +1,31 @@
 name: Collect official HP conditions manually
+run-name: ${{ inputs.slot && format('Official HP {0}', inputs.slot) || 'Collect official HP conditions manually' }}
 
 on:
   workflow_dispatch:
     inputs:
       facility:
+        description: Collector facility key
         required: true
-        type: choice
-        options:
-          - kurodake
-          - mount-racey
+        type: string
+      slot:
+        description: Scheduler execution slot
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 jobs:
-  kurodake:
+  collect:
     if: >-
       github.repository == 'snownow55/snownow' &&
       github.ref == 'refs/heads/main' &&
       github.workflow_ref == 'snownow55/snownow/.github/workflows/collect-official-hp-manual.yml@refs/heads/main' &&
-      github.event_name == 'workflow_dispatch' && inputs.facility == 'kurodake'
+      github.event_name == 'workflow_dispatch'
     environment: official-production
     concurrency:
-      group: official-production-kurodake
+      group: official-production-${{ inputs.facility }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -36,41 +39,23 @@ jobs:
           node-version: '24'
       - name: Install dependencies
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-      - name: Collect Kurodake
+      - name: Collect official HP
+        id: collect
         env:
+          FACILITY: ${{ inputs.facility }}
           OFFICIAL_HP_PRODUCTION_APPROVED: 'true'
           OFFICIAL_HP_USE_SHARED_ALLOWLIST: 'true'
           OFFICIAL_SUPABASE_URL: ${{ vars.OFFICIAL_SUPABASE_URL }}
           OFFICIAL_APPROVED_SOURCES: ${{ vars.OFFICIAL_APPROVED_SOURCES }}
           OFFICIAL_SUPABASE_SERVICE_KEY: ${{ secrets.OFFICIAL_SUPABASE_SERVICE_KEY }}
-        run: node scripts/collect-official-hp-production.ts kurodake
-  mount-racey:
-    if: >-
-      github.repository == 'snownow55/snownow' &&
-      github.ref == 'refs/heads/main' &&
-      github.workflow_ref == 'snownow55/snownow/.github/workflows/collect-official-hp-manual.yml@refs/heads/main' &&
-      github.event_name == 'workflow_dispatch' && inputs.facility == 'mount-racey'
-    environment: official-production
-    concurrency:
-      group: official-production-mount-racey
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
-        with:
-          node-version: '24'
-      - name: Install dependencies
-        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-      - name: Collect Mount Racey
-        env:
-          OFFICIAL_HP_PRODUCTION_APPROVED: 'true'
-          OFFICIAL_HP_USE_SHARED_ALLOWLIST: 'true'
-          OFFICIAL_SUPABASE_URL: ${{ vars.OFFICIAL_SUPABASE_URL }}
-          OFFICIAL_APPROVED_SOURCES: ${{ vars.OFFICIAL_APPROVED_SOURCES }}
-          OFFICIAL_SUPABASE_SERVICE_KEY: ${{ secrets.OFFICIAL_SUPABASE_SERVICE_KEY }}
-        run: node scripts/collect-official-hp-production.ts mount-racey
+        run: |
+          set -euo pipefail
+          node scripts/collect-official-hp-production.ts "$FACILITY" | tee "$RUNNER_TEMP/official-hp-result.json"
+          result=$(jq -er '.result | select(. == "saved" or . == "duplicate" or . == "withheld")' "$RUNNER_TEMP/official-hp-result.json")
+          printf 'result=%s\n' "$result" >> "$GITHUB_OUTPUT"
+      - name: Official data saved
+        if: steps.collect.outputs.result == 'saved' || steps.collect.outputs.result == 'duplicate'
+        run: echo 'The existing collector saved the report or matched an existing observation.'
+      - name: Official data withheld
+        if: steps.collect.outputs.result == 'withheld'
+        run: echo 'The existing collector withheld the report.'
