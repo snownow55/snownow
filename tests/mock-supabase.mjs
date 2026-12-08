@@ -215,6 +215,7 @@ http
       posts.push({ ...payload, id: posts.length + 1, created_at: new Date(lastSuccess).toISOString() });
       return respond({ allowed: true, serverTime: new Date().toISOString(), nextAllowedAt: new Date(lastSuccess + 3600000).toISOString(), retryAfterSeconds: 3600 });
     }
+    if (url.pathname === "/rest/v1/rpc/snow_post_follow_details" || url.pathname === "/rest/v1/rpc/snow_follow_status") return respond({ code: "PGRST202" }, 404);
     if (["/rest/v1/rpc/snow_post_authors", "/rest/v1/rpc/snow_post_author_details"].includes(url.pathname)) {
       return respond((body.p_ids ?? []).filter((id) => guestPosts.has(id))
         .map((post_id) => ({ post_id, is_guest: true, profile_id: null, nickname: null })));

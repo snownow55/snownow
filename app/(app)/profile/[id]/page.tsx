@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useLanguage } from "@/components/language-provider";
 import { PersonSilhouette } from "@/components/post-author";
+import { FollowProfileControls } from "@/components/snow-follows";
 import { PageShell } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
 
@@ -59,6 +60,7 @@ export default function PublicProfilePage() {
           </span>
           <p className="font-bold wrap-anywhere">{profile.nickname || t("SNOW VIKING会員")}</p>
         </div>
+        <FollowProfileControls key={scope} profileId={id} />
         {profile.bio?.trim() && <div className="space-y-1">
           <h2 className="text-sm font-semibold">{t("自己紹介")}</h2>
           <p className="whitespace-pre-wrap wrap-anywhere text-sm">{profile.bio}</p>

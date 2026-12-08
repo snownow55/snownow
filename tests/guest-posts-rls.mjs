@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 const { PGlite } = await import(process.env.OWNER_PGLITE_MODULE);
 const db = new PGlite();
 const migrations = ["20261115000100", "20261120000100", "20261121000300", "20261121000400", "20261122000100",
-  "20261122000200", "20261124000200", "20261207000100", "20261208000100", "20261208000200", "20261208000300"];
+  "20261122000200", "20261124000200", "20261207000100", "20261208000100", "20261208000200", "20261208000300", "20261208000400"];
 const guest = "11111111-1111-4111-8111-111111111111";
 const member = "22222222-2222-4222-8222-222222222222";
 const reader = "44444444-4444-4444-8444-444444444444";
@@ -33,6 +33,8 @@ try {
   assert.ok(profileAudit.rows.every((row) => row.ok), JSON.stringify(profileAudit.rows));
   const bioAudit = await db.query(readFileSync("supabase/audit/profile-bio-development-readonly.sql", "utf8"));
   assert.ok(bioAudit.rows.every((row) => row.ok), JSON.stringify(bioAudit.rows));
+  const followAudit = await db.query(readFileSync("supabase/audit/member-follows-development-readonly.sql", "utf8"));
+  assert.ok(followAudit.rows.every((row) => row.ok), JSON.stringify(followAudit.rows));
   const { rows: [resort] } = await db.query("SELECT id,name FROM public.resorts WHERE is_active ORDER BY id LIMIT 1");
   sample.resort = resort.name;
 
@@ -111,12 +113,59 @@ try {
   assert.equal((await details()).rows.length, 0);
   await role("authenticated", member);
   await saveVisibility(true);
+  const setFollow = (id, enabled) => db.query("SELECT * FROM public.set_snow_follow($1,$2)", [id,enabled]);
+  const followStatus = (id = null) => db.query("SELECT * FROM public.snow_follow_status($1)", [id]);
+  const followList = (direction) => db.query("SELECT * FROM public.my_snow_follows($1)", [direction]);
+  const followedReports = () => db.query(`SELECT * FROM public.followed_snow_post_summaries($1::int[],
+    date_trunc('day',statement_timestamp() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')`, [[resort.id]]);
+  const followDetails = () => db.query("SELECT * FROM public.snow_post_follow_details($1::bigint[])", [[memberPost.id]]);
+
+  await assert.rejects(setFollow(profile.public_id,true), { code: "42501" });
+  assert.equal((await followStatus(profile.public_id)).rows[0].can_follow, false);
+  await role("authenticated", reader);
+  assert.equal((await setFollow(profile.public_id,true)).rows[0].follower_count, 1);
+  assert.equal((await setFollow(profile.public_id,true)).rows[0].follower_count, 1);
+  assert.equal((await followStatus()).rows[0].following_count, 1);
+  assert.equal((await followDetails()).rows[0].is_following, true);
+  assert.deepEqual((await followList("following")).rows, [{ profile_id: profile.public_id, nickname: "Skier", avatar_jpeg: avatar }]);
+  assert.equal((await setFollow(profile.public_id,false)).rows[0].is_following, false);
+  assert.equal((await followedReports()).rows.length, 0);
+  await setFollow(profile.public_id,true);
+  await assert.rejects(db.exec("SELECT * FROM snownow_private.member_follows"), { code: "42501" });
+  await db.exec("RESET ROLE");
+  const newerGuest = (await db.query(`INSERT INTO snownow_private.snow_posts
+    (user_id,resort,area,snow_type,snowfall,roughness,crowd,comment,created_at)
+    VALUES ($1,$2,'山頂・上部','パウダー','ほぼ無し','きれい','普通','newer guest',statement_timestamp()) RETURNING id`, [guest,resort.name])).rows[0];
+  await role("authenticated", reader);
+  const followingFeed = (await followedReports()).rows[0];
+  assert.equal(followingFeed.post_count, 2);
+  assert.notEqual(followingFeed.latest.id, newerGuest.id);
+  assert.equal("user_id" in followingFeed.latest, false);
+  assert.equal((await db.query("SELECT * FROM public.followed_snow_post_summaries(ARRAY[-1],current_date::timestamptz)")).rows.length, 0);
+  await role("authenticated", member);
+  assert.equal((await followStatus()).rows[0].follower_count, 1);
+  assert.equal((await followList("followers")).rows.length, 0); // Reader has not opted into profile visibility.
+  await saveVisibility(false);
+  await role("authenticated", reader);
+  assert.equal((await followStatus(profile.public_id)).rows.length, 0);
+  assert.equal((await followList("following")).rows.length, 0);
+  assert.equal((await followedReports()).rows.length, 0);
+  assert.equal((await followDetails()).rows[0].profile_id, null);
+  await assert.rejects(setFollow(profile.public_id,true), { code: "42501" });
+  const readerProfile = (await db.query("INSERT INTO user_profiles(nickname,is_public) VALUES ('Reader',true) RETURNING public_id")).rows[0];
+  await role("authenticated", member);
+  await saveVisibility(true);
+  assert.equal((await followList("followers")).rows[0].profile_id, readerProfile.public_id);
+  await setFollow(readerProfile.public_id,true);
+
   await role("anon");
   const authors = await db.query("SELECT * FROM public.snow_post_authors($1::bigint[]) ORDER BY post_id", [[guestPost.id, memberPost.id]]);
   assert.deepEqual(authors.rows.map(({ is_guest, profile_id }) => [is_guest, profile_id]), [[true, null], [false, null]]);
   await assert.rejects(publicProfile(), { code: "42501" });
   await assert.rejects(summary(), { code: "42501" });
   await assert.rejects(details(), { code: "42501" });
+  await assert.rejects(setFollow(profile.public_id,true), { code: "42501" });
+  await assert.rejects(followedReports(), { code: "42501" });
   const anonymousAuthors = await db.query("SELECT * FROM public.snow_post_author_details($1::bigint[]) ORDER BY post_id", [[guestPost.id, memberPost.id]]);
   assert.ok(anonymousAuthors.rows.every(({ avatar_jpeg, profile_id }) => avatar_jpeg === null && profile_id === null));
 
@@ -124,6 +173,9 @@ try {
   assert.equal((await publicProfile()).rows.length, 0);
   assert.equal((await summary()).rows.length, 0);
   assert.equal((await details()).rows.length, 0);
+  assert.equal((await followedReports()).rows.length, 0);
+  assert.equal((await followStatus()).rows.length, 0);
+  await assert.rejects(setFollow(profile.public_id,true), { code: "42501" });
   await assert.rejects(db.query("SELECT public.set_snow_post_like($1,true)", [memberPost.id]), { code: "42501" });
   await assert.rejects(db.query("SELECT public.report_snow_post($1,'spam')", [memberPost.id]), { code: "42501" });
   await role("authenticated", member);
@@ -134,11 +186,22 @@ try {
   await role("authenticated", reader);
   await db.query("SELECT public.block_snow_post_author($1)", [memberPost.id]);
   assert.equal((await summary()).rows.length, 0);
+  assert.equal((await followedReports()).rows.length, 0);
+  assert.equal((await followStatus()).rows[0].following_count, 0);
   await role("authenticated", member);
+  assert.equal((await followStatus()).rows[0].following_count, 0);
+  assert.equal((await followStatus()).rows[0].follower_count, 0);
+  assert.equal((await db.query("SELECT * FROM public.public_snow_profile($1)", [readerProfile.public_id])).rows.length, 0);
+  await assert.rejects(setFollow(readerProfile.public_id,true), { code: "42501" });
   await db.exec("UPDATE user_profiles SET is_public=false");
   assert.equal((await publicProfile()).rows.length, 0);
   assert.equal((await summary()).rows.length, 0);
-  console.log("PASS: guest posting and restrictions, profile upsert, separate member access, post author images, matching historical season totals, bio validation and privacy.");
+  // Both directional edges must cascade when the same account is removed.
+  await db.exec("RESET ROLE");
+  await db.query("INSERT INTO snownow_private.member_follows(follower,followed) VALUES ($1,$2),($2,$1)", [member,unconfirmed]);
+  await db.query("DELETE FROM auth.users WHERE id=$1", [unconfirmed]);
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM snownow_private.member_follows")).rows[0].count, 0);
+  console.log("PASS: guest posting and restrictions, profile upsert, separate member access, post author images, matching historical season totals, bio privacy, follow/unfollow, followed feed, two-way block cleanup and member-only access.");
 } finally {
   await db.close();
 }

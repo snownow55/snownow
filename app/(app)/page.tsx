@@ -16,7 +16,7 @@ import { useRegionPreferences } from "@/lib/use-region-preferences";
 import { prioritizeRegions } from "@/lib/region-preferences";
 import { englishResortName } from "@/lib/i18n/place-names";
 import { RESORT_READINGS, sortResorts, type ResortSort } from "@/lib/resort-sort";
-import { loadResortPostSummaries, POSTS_ERROR, type ResortPostSummary } from "@/lib/resort-post-summary";
+import { loadFollowedResortPostSummaries, loadResortPostSummaries, POSTS_ERROR, type ResortPostSummary } from "@/lib/resort-post-summary";
 import { ResortLiveCard } from "@/components/resort-live-card";
 import { MorningResortCard } from "@/components/resort-information-card";
 
@@ -40,6 +40,7 @@ function Home() {
   ) ?? [], [master.data, selectedRegion?.code, allRegions]);
   const tab = searchParams.get("tab") === "live" ? "live" : "morning";
   const search = searchParams.get("search") ?? "";
+  const followedOnly = tab === "live" && !!preferences.user && searchParams.get("follow") === "1";
   const searchInput = useRef<HTMLInputElement>(null);
   const composingSearch = useRef(false);
 
@@ -67,9 +68,10 @@ function Home() {
     region: regionCode,
     tab,
     sort: sortOrder,
+    ...(followedOnly ? { follow: "1" } : {}),
     ...(search ? { search } : {}),
   }).toString()}`;
-  const postKey = JSON.stringify([postDay, preferences.user?.id??"anonymous", safetyRevision, resortsInRegion.map((resort) => resort.name)]);
+  const postKey = JSON.stringify([postDay, preferences.user?.id??"anonymous", safetyRevision, followedOnly, resortsInRegion.map((resort) => resort.name)]);
   const [postState, setPostState] = useState<{
     key: string;
     summaries: Map<string, ResortPostSummary>;
@@ -87,7 +89,9 @@ function Home() {
     region, resorts: sortResorts(resorts.filter((resort) => resort.region_code === region.code), tab === "morning" ? "kana" : sortOrder, latestDates),
   }));
   const query = searchText(search.trim());
-  const visibleResorts = resorts.filter((resort) => [resort.name, resort.display_name, englishResortName(resort.name) ?? "", Object.hasOwn(RESORT_READINGS, resort.name) ? RESORT_READINGS[resort.name] : ""].some((name) => searchText(name).includes(query)));
+  const matchingResorts = resorts.filter((resort) => [resort.name, resort.display_name, englishResortName(resort.name) ?? "", Object.hasOwn(RESORT_READINGS, resort.name) ? RESORT_READINGS[resort.name] : ""].some((name) => searchText(name).includes(query)));
+  const visibleResorts = followedOnly ? matchingResorts.filter((resort) => summaries.has(resort.name)) : matchingResorts;
+
 
   const reactions = usePostReactions(tab === "live" ? visibleResorts.flatMap((resort) => {
     const post = summaries.get(resort.name)?.latest;
@@ -97,7 +101,8 @@ function Home() {
   useEffect(() => {
     if (tab !== "live" || !postDay || !resortsInRegion.length) return;
     const controller = new AbortController();
-    loadResortPostSummaries(supabase, resortsInRegion, controller.signal, postDay).then(
+    const load = followedOnly ? loadFollowedResortPostSummaries : loadResortPostSummaries;
+    load(supabase, resortsInRegion, controller.signal, postDay).then(
       (summaries) => {
         if (!controller.signal.aborted) setPostState({ key: postKey, summaries, error: "" });
       },
@@ -106,7 +111,7 @@ function Home() {
       },
     );
     return () => controller.abort();
-  }, [resortsInRegion, postKey, tab, postDay]);
+  }, [resortsInRegion, postKey, tab, postDay, followedOnly]);
 
 
   return (
@@ -136,7 +141,7 @@ function Home() {
           {tab === "live" && <aside aria-label={t("現地情報の閲覧案内")} className="mb-3 rounded-xl border border-orange-200 bg-accent-soft px-3 py-2">
             <p className="text-xs leading-relaxed">{t("先行無料公開中。現地の投稿情報はログインなしで閲覧できます。")}</p>
             <Link href="/access" className="inline-flex min-h-11 items-center text-xs font-bold text-brand underline underline-offset-4">{t("閲覧方法を見る")}</Link>
-            <p className="text-[10px] leading-relaxed text-slate-600">{t("投稿にはメール確認済みアカウントでのログインが必要です。")}</p>
+            <p className="text-[10px] leading-relaxed text-slate-600">{t("登録なしで匿名投稿できます。")}</p>
           </aside>}
 
           <Link href="/settings" className="mb-3 inline-flex min-h-11 items-center text-sm text-brand underline">{t("登録エリアを設定")}</Link>
@@ -192,6 +197,13 @@ function Home() {
               {search && <button type="button" className="ui-secondary text-xs" onClick={() => updateListState({ search: "" })}>{t("検索をクリア")}</button>}
             </div>
           </div>}
+          {tab === "live" && preferences.user && <fieldset className="mb-3 flex flex-wrap gap-2">
+            <legend className="sr-only">{t("投稿者で絞り込む")}</legend>
+            <button type="button" aria-pressed={!followedOnly} className={`ui-tab px-3 ${!followedOnly ? "ui-tab-active" : "ui-tab-idle"}`}
+              onClick={() => updateListState({ follow: "" })}>{t("すべて")}</button>
+            <button type="button" aria-pressed={followedOnly} className={`ui-tab px-3 ${followedOnly ? "ui-tab-active" : "ui-tab-idle"}`}
+              onClick={() => updateListState({ follow: "1" })}>{t("フォロー中")}</button>
+          </fieldset>}
           {tab === "morning" && official.error && <p role="alert" className="mb-3 text-sm text-amber-900">{t(official.error)}</p>}
           <section aria-label={t("スキー場一覧")}>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
@@ -221,7 +233,11 @@ function Home() {
             {postsError && <p role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t(postsError)}</p>}
             {master.data && (allRegions || selectedRegion) && !resorts.length && <p className="text-sm text-slate-600">{t("このエリアには現在投稿できるスキー場がありません。")}</p>}
 
-            {resorts.length > 0 && !visibleResorts.length && <p role="status" className="ui-card mb-4 p-5 text-sm">{t("検索に一致するスキー場がありません。検索語を変更してください。")}</p>}
+            {followedOnly && matchingResorts.length > 0 && postsLoading &&
+              <p role="status" className="mb-4 text-sm">{t("読み込み中…")}</p>}
+            {followedOnly && matchingResorts.length > 0 && !postsLoading && !postsError && !visibleResorts.length &&
+              <p role="status" className="ui-card mb-4 p-5 text-sm">{t("この条件に一致するフォロー中の投稿はまだありません。")}</p>}
+            {resorts.length > 0 && !matchingResorts.length && <p role="status" className="ui-card mb-4 p-5 text-sm">{t("検索に一致するスキー場がありません。検索語を変更してください。")}</p>}
             {groups.map(({ region, resorts: inRegion }) => {
               const visible = inRegion.filter((resort) => visibleResorts.includes(resort));
               if (!visible.length) return null;

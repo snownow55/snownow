@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useLanguage } from "@/components/language-provider";
+import { MyFollowOverview } from "@/components/snow-follows";
 import { MemberInvitation } from "@/components/member-invitation";
 import { MyProfile, readProfile, type Profile } from "@/components/my-profile";
 import { MySnowCalendar } from "@/components/my-snow-calendar";
@@ -123,6 +124,7 @@ function AccountPage({ userId }: { userId: string }) {
   const number = new Intl.NumberFormat(locale);
   return <div className="mx-auto max-w-3xl space-y-4 p-4">
     <MyProfile userId={userId} profile={profile} loadFailed={profileLoadFailed} onSaved={setProfile} />
+    <MyFollowOverview />
     <section className="ui-card p-4">
       <h2 className="mb-2 font-bold">{t("今シーズン")}</h2>
       {season ? <>

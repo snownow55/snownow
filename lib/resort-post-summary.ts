@@ -53,3 +53,29 @@ export async function loadResortPostSummaries(
   }));
   return new Map(entries);
 }
+
+export async function loadFollowedResortPostSummaries(
+  client: Pick<SupabaseClient, "rpc"> | null,
+  resorts: readonly Resort[],
+  signal: AbortSignal,
+  dayStart: number,
+): Promise<Map<string, ResortPostSummary>> {
+  if (!client) throw new Error(POSTS_ERROR);
+  const batches = Array.from({ length: Math.ceil(resorts.length / 100) }, (_, index) =>
+    resorts.slice(index * 100, (index + 1) * 100));
+  const responses = await Promise.all(batches.map((batch) => client.rpc("followed_snow_post_summaries", {
+    p_resort_ids: batch.map((resort) => resort.id),
+    p_day_start: new Date(dayStart).toISOString(),
+  }).abortSignal(signal)));
+  const names = new Set(resorts.map((resort) => resort.name));
+  const summaries = new Map<string, ResortPostSummary>();
+  for (const { data, error } of responses) {
+    if (error || !Array.isArray(data)) throw new Error(POSTS_ERROR);
+    for (const row of data) {
+      if (!names.has(row?.resort) || summaries.has(row.resort)
+        || !Number.isSafeInteger(row.post_count) || row.post_count <= 0) throw new Error(POSTS_ERROR);
+      summaries.set(row.resort, { latest: parsePost(row.latest, row.resort), count: row.post_count });
+    }
+  }
+  return summaries;
+}

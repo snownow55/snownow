@@ -26,7 +26,10 @@ export function usePostReactions(ids: number[], viewer: string, revision: string
       setResult({ scope, failed, rows: failed ? [] : responses.flatMap((response) => response.data ?? []) });
     }).catch(() => { if (active) setResult({ scope, failed: true, rows: [] }); });
     void Promise.all(batches.map(async (p_ids) => {
-      const details = await client.rpc("snow_post_author_details", { p_ids });
+      const followDetails = await client.rpc("snow_post_follow_details", { p_ids });
+      const details = followDetails.error?.code === "PGRST202"
+        ? await client.rpc("snow_post_author_details", { p_ids })
+        : followDetails;
       return details.error?.code === "PGRST202"
         ? client.rpc("snow_post_authors", { p_ids })
         : details;
