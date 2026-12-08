@@ -24,7 +24,7 @@ function fixture(t, env, respond) {
   t.mock.method(Date, "now", () => now);
   t.mock.method(console, "log", () => {});
   t.mock.method(globalThis, "fetch", async (url, request) => {
-    const call = { redirect: request.redirect, url: new URL(url), method: request.method ?? "GET", body: request.body && JSON.parse(request.body) };
+    const call = { userAgent: request.headers["User-Agent"], redirect: request.redirect, url: new URL(url), method: request.method ?? "GET", body: request.body && JSON.parse(request.body) };
     requests.push(call);
     return respond(call);
   });
@@ -123,6 +123,7 @@ test("GitHub redirects stop the slot without forwarding credentials or retrying"
   const env = { MODE: "live", LIVE_FACILITIES: "kurodake", GITHUB_DISPATCH_TOKEN: "fixture" };
   const run = fixture(t, env, (call) => {
     assert.equal(call.redirect, "manual");
+    assert.equal(call.userAgent, "snow-viking-official-hp-scheduler");
     return new Response(null, { status: 302, headers: { Location: "https://example.test/" } });
   });
   await run.tick();

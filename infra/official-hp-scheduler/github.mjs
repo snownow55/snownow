@@ -10,6 +10,7 @@ export function githubClient(token, request = fetch) {
       signal: AbortSignal.timeout(6_000),
       headers: {
         Accept: "application/vnd.github+json",
+        "User-Agent": "snow-viking-official-hp-scheduler",
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         "X-GitHub-Api-Version": "2022-11-28",
