@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
+import { PersonSilhouette } from "./post-author";
 import Image from "next/image";
 import { useRef, useState, type FormEvent } from "react";
 import { useLanguage } from "@/components/language-provider";
 import { supabase } from "@/lib/supabase";
 
-export type Profile = { nickname: string; avatar_jpeg: string | null };
+export type Profile = { nickname: string; avatar_jpeg: string | null; is_public?: boolean; public_id?: string };
 
 async function profileImage(file: File): Promise<string> {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) throw new Error();
@@ -63,13 +65,14 @@ export function MyProfile({ userId, profile, loadFailed, onSaved }: {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || !supabase || busy) return;
-    const updated = { ...draft, nickname: draft.nickname.trim() };
+    const { public_id, ...editable } = draft;
+    const updated = { ...editable, nickname: draft.nickname.trim() };
     setSaving(true);
     setNotice("");
     try {
-      const { error } = await supabase.from("user_profiles").upsert({ user_id: userId, ...updated });
-      if (error) throw error;
-      onSaved(updated);
+      const { data, error } = await supabase.from("user_profiles").upsert({ user_id: userId, ...updated }).select("*").single();
+      if (error || !data) throw new Error();
+      onSaved({ nickname: data.nickname, avatar_jpeg: data.avatar_jpeg, is_public: data.is_public, public_id: data.public_id ?? public_id });
       closeEditor();
       setNotice("プロフィールを保存しました。");
     } catch {
@@ -86,10 +89,7 @@ export function MyProfile({ userId, profile, loadFailed, onSaved }: {
         onClick={() => picker.current?.click()}>
         {shown?.avatar_jpeg
           ? <Image src={shown.avatar_jpeg} alt="" width={72} height={72} unoptimized className="size-[72px] rounded-full object-cover" />
-          : <svg aria-hidden="true" width="38" height="38" viewBox="0 0 24 24" fill="currentColor">
-              <circle cx="12" cy="7" r="4" />
-              <path d="M4 21v-2a8 8 0 0 1 16 0v2z" />
-            </svg>}
+          : <PersonSilhouette size={38} />}
         <span className="absolute -right-0.5 -bottom-0.5 grid size-7 place-items-center rounded-full border-2 border-white bg-brand text-white">
           <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
             <path d="M3 6h4l2-3h6l2 3h4v14H3z" />
@@ -113,12 +113,20 @@ export function MyProfile({ userId, profile, loadFailed, onSaved }: {
       </div>
     </div>
 
+    {profile?.is_public && profile.public_id && <Link href={"/profile/" + profile.public_id} className="inline-flex min-h-11 items-center text-sm text-brand underline">
+      {t("公開プロフィールを見る")}
+    </Link>}
     {!profile && <p role={loadFailed ? "alert" : "status"}>{t(loadFailed ? "プロフィールを読み込めませんでした。" : "読み込み中…")}</p>}
     {draft && <form onSubmit={save} className="space-y-3 border-t border-brand/15 pt-3">
       {draft.avatar_jpeg !== profile?.avatar_jpeg && <p className="text-sm font-semibold text-brand">{t("プロフィール画像のプレビュー")}</p>}
       {editingNickname && <label className="block text-sm">{t("ニックネーム")}
         <input name="nickname" className="ui-input" maxLength={30} value={draft.nickname} disabled={saving}
           onChange={(event) => setDraft({ ...draft, nickname: event.target.value })} />
+      </label>}
+      {editingNickname && profile?.is_public !== undefined && <label className="flex min-h-11 items-start gap-2 text-sm">
+        <input type="checkbox" checked={!!draft.is_public} disabled={saving}
+          onChange={(event) => setDraft({ ...draft, is_public: event.target.checked })} />
+        {t("ニックネームと画像を他の会員に公開する")}
       </label>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="submit" className="ui-primary" disabled={busy}>{t(saving ? "保存中…" : "保存")}</button>

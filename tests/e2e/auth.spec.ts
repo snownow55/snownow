@@ -6,7 +6,7 @@ async function login(page: Page, email = "snow@example.test", next = "/") {
     .getByLabel("パスワード", { exact: true })
     .fill("fixture-password-123");
   await page.getByRole("button", { name: "ログイン", exact: true }).click();
-  await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible();
+  await expect(page).toHaveURL("http://127.0.0.1:3100" + encodeURI(next));
 }
 test("public list and resort preserve display; unsigned users cannot post", async ({
   page,
@@ -22,7 +22,7 @@ test("public list and resort preserve display; unsigned users cannot post", asyn
   ).toBeVisible();
   await page.goto("/post");
   await expect(
-    page.getByRole("heading", { name: "投稿にはログインが必要です" }),
+    page.getByRole("heading", { name: "コンディションを投稿" }),
   ).toBeVisible();
   const response = await request.post("/api/posts", {
     headers: { origin: "http://127.0.0.1:3100" },
@@ -38,6 +38,7 @@ test("registration, confirmation resend and verified email callback", async ({
   const password = page.getByLabel("パスワード", { exact: true });
   const confirmation = page.getByLabel("パスワード（確認）");
   const submit = page.getByRole("button", { name: "新規登録", exact: true });
+  await page.getByRole("checkbox").check();
   let signupRequests = 0;
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/auth/v1/signup") signupRequests++;
@@ -72,6 +73,7 @@ test("registration, confirmation resend and verified email callback", async ({
     "/auth/callback?token_hash=valid-fixture-token&type=signup&next=https://evil.test",
   );
   await expect(page).toHaveURL("http://127.0.0.1:3100/");
+  await page.goto("/me");
   await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible();
 });
 test("login preserves selected resort and verified user can submit; logout removes access", async ({
@@ -97,39 +99,23 @@ test("login preserves selected resort and verified user can submit; logout remov
   expect(posted.snowfall).toBe("ほぼ無し");
   expect(posted.snow_type).toBe("湿雪");
   await expect(page).toHaveURL("http://127.0.0.1:3100/resort/" + encodeURIComponent("キロロ"));
+  await page.goto("/me");
   await page.getByRole("button", { name: "ログアウト" }).click();
   await expect(
     page.getByRole("navigation").getByRole("link", { name: "ログイン" }),
   ).toBeVisible();
   await page.goto("/post");
   await expect(
-    page.getByRole("heading", { name: "投稿にはログインが必要です" }),
+    page.getByRole("heading", { name: "コンディションを投稿" }),
   ).toBeVisible();
 });
-test("unconfirmed and anonymous users are rejected by server, even with a session", async ({
-  page,
-}) => {
-  for (const email of ["unconfirmed@example.test", "anonymous@example.test"]) {
-    await login(page, email, "/post");
-    await expect(
-      page.getByRole("heading", { name: "投稿にはログインが必要です" }),
-    ).toBeVisible();
-    const status = await page.evaluate(
-      async () =>
-        (
-          await fetch("/api/posts", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: "{}",
-          })
-        ).status,
-    );
-    expect(status).toBe(403);
-    await page.getByRole("button", { name: "ログアウト" }).click();
-    await expect(
-      page.getByRole("navigation").getByRole("link", { name: "ログイン" }),
-    ).toBeVisible();
-  }
+test("an unconfirmed registered user cannot post", async ({ page }) => {
+  await login(page, "unconfirmed@example.test", "/post");
+  await expect(page.getByRole("heading", { name: "投稿にはログインが必要です" })).toBeVisible();
+  const status = await page.evaluate(async () => (
+    await fetch("/api/posts", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+  ).status);
+  expect(status).toBe(403);
 });
 test("password recovery, update and invalid callback handling", async ({
   page,
@@ -218,9 +204,11 @@ test('PKCE code confirmation stays on site and invalid credentials do not log in
   await page.getByLabel('メールアドレス').fill('snow@example.test');
   await page.getByLabel('パスワード', { exact: true }).fill('fixture-password-123');
   await page.getByLabel('パスワード（確認）').fill('fixture-password-123');
+  await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: '新規登録', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '確認メールを送信' })).toBeVisible();
   await page.goto('/auth/callback?code=valid-fixture-code&next=//evil.test');
   await expect(page).toHaveURL('http://127.0.0.1:3100/');
+  await page.goto('/me');
   await expect(page.getByRole('button', { name: 'ログアウト' })).toBeVisible();
 });

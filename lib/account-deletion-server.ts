@@ -24,8 +24,8 @@ export function accountDeletionClients(config: NonNullable<ReturnType<typeof del
   const reauth = createClient(config.url, config.publicKey, options);
   const admin = createClient(config.url, config.serviceKey, options);
   const dependencies: DeletionDependencies = {
-    async reauthenticate(email, password) {
-      const { data, error } = await reauth.auth.signInWithPassword({ email, password });
+    async reauthenticate(email, password, captchaToken) {
+      const { data, error } = await reauth.auth.signInWithPassword({ email, password, options: { captchaToken } });
       return error ? null : data.user;
     },
     async deleteAuthUser(id) {

@@ -231,7 +231,7 @@ function Home() {
                   {visible.map((resort) => tab === "morning"
                     ? <MorningResortCard key={resort.name} resort={resort} returnTo={returnTo} condition={official.rows.find((row) => row.resort_id === resort.id)} now={official.now} />
                     : <ResortLiveCard key={resort.name} resort={resort} returnTo={returnTo} summary={summaries.get(resort.name)} postsLoading={postsLoading} postsError={postsError}
-                      reactions={reactions.rows} onReaction={reactions.update} />)}
+                      authors={reactions.authors} reactions={reactions.rows} onReaction={reactions.update} />)}
                 </div>
               </section>;
             })}

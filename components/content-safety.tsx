@@ -10,7 +10,7 @@ export function PostSafetyActions({postId,isOwn=false}:{postId:number;isOwn?:boo
   const { t } = useLanguage();
  const {user}=useAuth();const [reason,setReason]=useState<keyof typeof reportReasons>("abuse");const [busy,setBusy]=useState(false);const [message,setMessage]=useState("");
  if(isOwn)return null;
- if(!user)return <Link className="mt-3 inline-block text-xs underline text-brand" href={`/login?next=${encodeURIComponent(typeof location==='undefined'?'/':location.pathname)}`}>{t("通報・ブロックにはログインが必要です")}</Link>;
+ if(!user || user.is_anonymous)return <Link className="mt-3 inline-block text-xs underline text-brand" href={`/login?next=${encodeURIComponent(typeof location==='undefined'?'/':location.pathname)}`}>{t("通報・ブロックにはログインが必要です")}</Link>;
  async function act(block:boolean){
   if(!supabase||busy)return;if(block&&!window.confirm(t("この投稿者のすべての投稿を非表示にしますか？設定画面から解除できます。")))return;
   if(!validSafetyInput({post_id:postId,action:block?"block":"report",...(block?{}:{reason})})){setMessage("投稿を確認できませんでした。");return;}
@@ -23,7 +23,7 @@ export function PostSafetyActions({postId,isOwn=false}:{postId:number;isOwn?:boo
 }
 export function BlockedAuthors(){
   const { t } = useLanguage();
- const {user}=useAuth();const [state,setState]=useState<{userId:string;rows:{block_id:string;created_at:string}[]}|null>(null);const [error,setError]=useState("");const [revision,setRevision]=useState(0);const [busy,setBusy]=useState(false);
+ const {user:actor}=useAuth();const user=actor?.is_anonymous ? null : actor;const [state,setState]=useState<{userId:string;rows:{block_id:string;created_at:string}[]}|null>(null);const [error,setError]=useState("");const [revision,setRevision]=useState(0);const [busy,setBusy]=useState(false);
  useEffect(()=>{let active=true;if(user&&supabase)void Promise.resolve(supabase.rpc("my_blocked_authors")).then(({data,error})=>{if(!active)return;if(error||!Array.isArray(data)){setError("ブロック一覧を読み込めませんでした。");return;}setError("");setState({userId:user.id,rows:data});}).catch(()=>{if(active)setError("ブロック一覧を読み込めませんでした。");});return()=>{active=false;};},[user,revision]);
  if(!user)return null;const rows=state?.userId===user.id?state.rows:[];
  async function unblock(id:string){if(!supabase||busy||!window.confirm(t("この投稿者のブロックを解除しますか？")))return;setBusy(true);try{const {data,error}=await supabase.rpc("unblock_snow_author",{p_block:id});if(error||data!==true)throw new Error();setError("");setRevision(v=>v+1);contentSafetyChanged();}catch{setError("解除できませんでした。");}finally{setBusy(false);}}

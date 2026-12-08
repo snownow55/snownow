@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useLanguage } from "@/components/language-provider";
+import { MemberInvitation } from "@/components/member-invitation";
 import { MyProfile, type Profile } from "@/components/my-profile";
 import { MySnowCalendar } from "@/components/my-snow-calendar";
 import { OwnerPostActions } from "@/components/owner-post-actions";
@@ -53,11 +54,16 @@ function AccountPage({ userId }: { userId: string }) {
     const client = supabase;
     if (!client) return;
     const controller = new AbortController();
-    void client.from("user_profiles").select("nickname,avatar_jpeg").eq("user_id", userId).abortSignal(controller.signal).maybeSingle()
-      .then(({ data, error }) => {
+    void client.from("user_profiles").select("*").eq("user_id", userId).abortSignal(controller.signal).maybeSingle()
+      .then(async ({ data, error }) => {
         if (controller.signal.aborted) return;
         if (error) setProfileLoadFailed(true);
-        else setProfile(data ?? { nickname: "", avatar_jpeg: null });
+        else if (data) {
+          setProfile({ nickname: data.nickname, avatar_jpeg: data.avatar_jpeg, is_public: data.is_public, public_id: data.public_id });
+        } else {
+          const { error: visibilityError } = await client.from("user_profiles").select("is_public").limit(0).abortSignal(controller.signal);
+          if (!controller.signal.aborted) setProfile({ nickname: "", avatar_jpeg: null, is_public: visibilityError ? undefined : false });
+        }
       });
     void client.from("user_favorite_resorts").select("resort_id").eq("user_id", userId)
       .abortSignal(controller.signal).then(({ data, error }) => {
@@ -205,6 +211,5 @@ export default function MyPage() {
         <button type="button" className="ui-secondary" onClick={async () => setLogoutFailed(!(await logout()))}>{t("ログアウト")}</button>
         {logoutFailed && <p role="alert">{t("ログアウトに失敗しました。もう一度お試しください。")}</p>}
       </div></>
-    : <div className="space-y-3 p-4"><h1 className="text-2xl font-bold">{t("マイページ")}</h1>
-      <Link href="/login?next=%2Fme" className="ui-primary">{t("ログインしてマイページを開く")}</Link></div>}</PageShell>;
+    : <MemberInvitation />}</PageShell>;
 }

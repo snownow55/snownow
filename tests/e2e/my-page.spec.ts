@@ -12,7 +12,8 @@ test.beforeEach(async ({ request }) => { await request.post(fixture + "/__contro
 
 test("English My page keeps history private and refreshes metrics after deletion", async ({ page }) => {
   let deleted = false;
-  let profile = { nickname: "Snow Rider", avatar_jpeg: null as string | null };
+  const publicId = "9ab235dd-a831-4ace-8dcb-0136670e42a1";
+  let profile = { nickname: "Snow Rider", avatar_jpeg: null as string | null, is_public: false, public_id: publicId };
   let savedProfiles = 0;
   const queriedDays: Array<string | null> = [];
   const now = new Date();
@@ -34,13 +35,14 @@ test("English My page keeps history private and refreshes metrics after deletion
     }
     if (url.pathname.endsWith("/user_profiles")) {
       if (route.request().method() === "POST") {
-        const { nickname, avatar_jpeg } = route.request().postDataJSON();
-        profile = { nickname, avatar_jpeg };
+        const { nickname, avatar_jpeg, is_public } = route.request().postDataJSON();
+        profile = { nickname, avatar_jpeg, is_public, public_id: publicId };
         savedProfiles++;
-        return route.fulfill({ status: 201 });
+        return route.fulfill({ status: 201, json: profile });
       }
       return route.fulfill({ json: profile });
     }
+    if (url.pathname.endsWith("/rpc/public_snow_profile")) return route.fulfill({ json: profile.is_public ? [profile] : [] });
     if (url.pathname.endsWith("/user_favorite_resorts")) return route.fulfill({ json: [] });
     if (url.pathname === "/api/posts/manage" && route.request().method() === "DELETE") {
       deleted = true;
@@ -49,7 +51,7 @@ test("English My page keeps history private and refreshes metrics after deletion
     return route.continue();
   });
   await page.goto("/me");
-  await expect(page.getByRole("link", { name: "Sign in to open My page" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Create a free account" })).toBeVisible();
   await login(page, "/me", true);
   await expect(page.getByRole("definition")).toHaveText(["1", "1", "4"]);
   await expect(page.getByText("Original comment 原文")).toBeVisible();
@@ -88,11 +90,16 @@ test("English My page keeps history private and refreshes metrics after deletion
 
   await page.getByRole("button", { name: "Edit profile" }).click();
   await page.getByLabel("Nickname").fill("New rider");
+  await page.getByLabel("Share your nickname and picture with other members").check();
   await page.getByRole("button", { name: "Remove profile picture" }).click();
   await expect(avatar.locator("img")).toHaveCount(0);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("New rider", { exact: true })).toBeVisible();
-  expect(profile).toEqual({ nickname: "New rider", avatar_jpeg: null });
+  expect(profile).toEqual({ nickname: "New rider", avatar_jpeg: null, is_public: true, public_id: publicId });
+  await page.getByRole("link", { name: "View public profile" }).click();
+  await expect(page.getByRole("heading", { name: "Public profile" })).toBeVisible();
+  await expect(page.locator("main").getByText("New rider", { exact: true })).toBeVisible();
+  await page.goto("/me");
   expect(savedProfiles).toBe(3);
 
   page.once("dialog", (dialog) => dialog.accept());

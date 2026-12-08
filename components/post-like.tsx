@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "./auth-provider";
+import type { PostAuthor } from "./post-author";
 import { useLanguage } from "./language-provider";
 import { supabase } from "@/lib/supabase";
 
@@ -12,6 +13,7 @@ export function usePostReactions(ids: number[], viewer: string, revision: string
   const key = [...new Set(ids)].sort((a, b) => a - b).join(",");
   const scope = JSON.stringify([key, viewer, revision]);
   const [result, setResult] = useState<{ scope: string; rows: PostReaction[]; failed: boolean }>();
+  const [authors, setAuthors] = useState<{ scope: string; rows: PostAuthor[] }>();
   useEffect(() => {
     const client = supabase;
     if (!key || !client) return;
@@ -23,11 +25,15 @@ export function usePostReactions(ids: number[], viewer: string, revision: string
       const failed = responses.some((response) => response.error);
       setResult({ scope, failed, rows: failed ? [] : responses.flatMap((response) => response.data ?? []) });
     }).catch(() => { if (active) setResult({ scope, failed: true, rows: [] }); });
+    void Promise.all(batches.map((p_ids) => client.rpc("snow_post_authors", { p_ids }))).then((responses) => {
+      if (active) setAuthors({ scope, rows: responses.flatMap((response) => response.data ?? []) });
+    }).catch(() => { if (active) setAuthors({ scope, rows: [] }); });
     return () => { active = false; };
   }, [key, scope]);
 
   const current = result?.scope === scope ? result : undefined;
   return {
+    authors: new Map(authors?.scope === scope ? authors.rows.map((row) => [row.post_id, row]) : []),
     rows: new Map(current?.rows.map((row) => [row.post_id, row])),
     failed: current?.failed ?? false,
     update(row: PostReaction) {

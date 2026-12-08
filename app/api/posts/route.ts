@@ -1,5 +1,5 @@
 import { serverSupabase } from "@/lib/supabase-server";
-import { canPost } from "@/lib/auth-policy";
+import { canSubmitPost } from "@/lib/auth-policy";
 import { isAllowedApiOrigin, nativeApiOptions, withNativeCors } from "@/lib/native-api";
 import { postingStatus } from "@/lib/posting-limit";
 import { transitionalPost, validPost } from "@/lib/app-post-validation";
@@ -41,7 +41,7 @@ async function post(request: Request) {
   const { data, error } = await client.auth.getUser();
   if (error || !data.user)
     return Response.json({ error: "Authentication required" }, { status: 401 });
-  if (!canPost(data.user))
+  if (!canSubmitPost(data.user))
     return Response.json(
       { error: "Email verification required" },
       { status: 403 },
@@ -88,7 +88,7 @@ async function get(request: Request) {
   if (!client) return Response.json({ error: "Authentication unavailable" }, { status: 503 });
   const { data: auth, error } = await client.auth.getUser();
   if (error || !auth.user) return Response.json({ error: "Authentication required" }, { status: 401 });
-  if (!canPost(auth.user)) return Response.json({ error: "Email verification required" }, { status: 403 });
+  if (!canSubmitPost(auth.user)) return Response.json({ error: "Email verification required" }, { status: 403 });
   const { data, error: rpcError } = await client.rpc("posting_status");
   const status = rpcError ? null : postingStatus(data);
   return status ? Response.json(status, { headers: { "Cache-Control": "no-store" } })
