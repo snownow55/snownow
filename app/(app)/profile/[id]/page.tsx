@@ -10,7 +10,7 @@ import { PersonSilhouette } from "@/components/post-author";
 import { PageShell } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
 
-type PublicProfile = { nickname: string; avatar_jpeg: string | null; day_count?: number; post_count?: number; like_count?: number };
+type PublicProfile = { nickname: string; avatar_jpeg: string | null; day_count?: number; post_count?: number; like_count?: number; bio?: string };
 
 export default function PublicProfilePage() {
   const { id } = useParams<{ id: string }>();
@@ -27,7 +27,10 @@ export default function PublicProfilePage() {
     const client = supabase;
     const params = { p_profile: id };
     void (async () => {
-      const summary = await client.rpc("public_snow_profile_summary", params).abortSignal(controller.signal);
+      const details = await client.rpc("public_snow_profile_details", params).abortSignal(controller.signal);
+      const summary = details.error?.code === "PGRST202"
+        ? await client.rpc("public_snow_profile_summary", params).abortSignal(controller.signal)
+        : details;
       const { data, error } = summary.error?.code === "PGRST202"
         ? await client.rpc("public_snow_profile", params).abortSignal(controller.signal)
         : summary;
@@ -56,6 +59,10 @@ export default function PublicProfilePage() {
           </span>
           <p className="font-bold wrap-anywhere">{profile.nickname || t("SNOW VIKING会員")}</p>
         </div>
+        {profile.bio?.trim() && <div className="space-y-1">
+          <h2 className="text-sm font-semibold">{t("自己紹介")}</h2>
+          <p className="whitespace-pre-wrap wrap-anywhere text-sm">{profile.bio}</p>
+        </div>}
         {profile.day_count === undefined ? <p role="status">{t("集計を読み込めませんでした。")}</p> : <div>
           <h2 className="mb-2 font-bold">{t("今シーズン")}</h2>
           <dl className="grid grid-cols-3 gap-2 text-center">

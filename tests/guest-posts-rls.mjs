@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 const { PGlite } = await import(process.env.OWNER_PGLITE_MODULE);
 const db = new PGlite();
 const migrations = ["20261115000100", "20261120000100", "20261121000300", "20261121000400", "20261122000100",
-  "20261122000200", "20261124000200", "20261207000100", "20261208000100", "20261208000200"];
+  "20261122000200", "20261124000200", "20261207000100", "20261208000100", "20261208000200", "20261208000300"];
 const guest = "11111111-1111-4111-8111-111111111111";
 const member = "22222222-2222-4222-8222-222222222222";
 const reader = "44444444-4444-4444-8444-444444444444";
@@ -31,6 +31,8 @@ try {
   assert.ok(audit.every((row) => row.ok), JSON.stringify(audit));
   const profileAudit = await db.query(readFileSync("supabase/audit/public-profile-development-readonly.sql", "utf8"));
   assert.ok(profileAudit.rows.every((row) => row.ok), JSON.stringify(profileAudit.rows));
+  const bioAudit = await db.query(readFileSync("supabase/audit/profile-bio-development-readonly.sql", "utf8"));
+  assert.ok(bioAudit.rows.every((row) => row.ok), JSON.stringify(bioAudit.rows));
   const { rows: [resort] } = await db.query("SELECT id,name FROM public.resorts WHERE is_active ORDER BY id LIMIT 1");
   sample.resort = resort.name;
 
@@ -59,6 +61,16 @@ try {
     SET nickname=excluded.nickname,avatar_jpeg=excluded.avatar_jpeg,is_public=excluded.is_public
     RETURNING is_public,public_id,avatar_jpeg`, [member, avatar])).rows[0];
   assert.deepEqual(saved, { is_public: true, public_id: profile.public_id, avatar_jpeg: avatar });
+  const bio = "雪の日 ☃️\n<script>plain text</script>";
+  const updateBio = (value) => db.query("UPDATE user_profiles SET bio=$1 WHERE user_id=$2", [value, member]);
+  await updateBio("🏂".repeat(200));
+  await assert.rejects(updateBio("🏂".repeat(201)), { code: "23514" });
+  await assert.rejects(updateBio("死\nね"), { code: "22023" });
+  await updateBio(bio);
+  const saveVisibility = (value) => db.query(`INSERT INTO user_profiles(user_id,is_public) VALUES ($1,$2)
+    ON CONFLICT (user_id) DO UPDATE SET is_public=excluded.is_public
+    RETURNING public_id,bio,avatar_jpeg,is_public`, [member, value]);
+  const details = () => db.query("SELECT * FROM public.public_snow_profile_details($1)", [profile.public_id]);
   const summary = () => db.query("SELECT * FROM public.public_snow_profile_summary($1)", [profile.public_id]);
   const publicProfile = () => db.query("SELECT * FROM public.public_snow_profile($1)", [profile.public_id]);
   assert.deepEqual((await publicProfile()).rows[0], { nickname: "Skier", avatar_jpeg: avatar });
@@ -70,23 +82,48 @@ try {
   await db.query(`INSERT INTO snownow_private.snow_posts
     (user_id,resort,area,snow_type,snowfall,roughness,crowd,comment,created_at)
     VALUES ($1,$2,'山頂・上部','パウダー','ほぼ無し','きれい','普通','same day',statement_timestamp())`, [member, resort.name]);
+  const dates = (await db.query(`SELECT (statement_timestamp() AT TIME ZONE 'Asia/Tokyo')::date AS today,
+    snownow_private.snow_season_start((statement_timestamp() AT TIME ZONE 'Asia/Tokyo')::date) AS season_start`)).rows[0];
+  const insertReport = (date) => db.query(`INSERT INTO snownow_private.snow_posts
+    (user_id,resort,area,snow_type,snowfall,roughness,crowd,comment,created_at)
+    VALUES ($1,$2,'中腹','パウダー','ほぼ無し','きれい','普通','historical private text',
+      $3::date::timestamp AT TIME ZONE 'Asia/Tokyo') RETURNING id`, [member, resort.name, date]);
+  const minusDay = (day) => new Date(new Date(day).getTime() - 86_400_000).toISOString().slice(0, 10);
+  const yesterday = minusDay(dates.today);
+  const yesterdayInSeason = yesterday >= new Date(dates.season_start).toISOString().slice(0, 10);
+  const previous = (await insertReport(yesterday)).rows[0];
+  await insertReport(minusDay(dates.season_start));
+  await db.query("INSERT INTO snownow_private.snow_post_likes VALUES ($1,$2)", [previous.id, reader]);
   await role("authenticated", reader);
   assert.deepEqual((await publicProfile()).rows[0], { nickname: "Skier", avatar_jpeg: avatar });
   await db.query("SELECT public.set_snow_post_like($1,true)", [memberPost.id]);
   const viewerRows = await db.query("SELECT * FROM public.snow_post_author_details($1::bigint[])", [[memberPost.id]]);
   assert.deepEqual(viewerRows.rows[0], { post_id: memberPost.id, is_guest: false, profile_id: profile.public_id, nickname: "Skier", avatar_jpeg: avatar });
-  assert.deepEqual((await summary()).rows[0], { nickname: "Skier", avatar_jpeg: avatar, day_count: 1, post_count: 2, like_count: 1 });
+  const publicTotals = { day_count: yesterdayInSeason ? 2 : 1, post_count: yesterdayInSeason ? 3 : 2, like_count: yesterdayInSeason ? 2 : 1 };
+  assert.deepEqual((await details()).rows[0], { nickname: "Skier", avatar_jpeg: avatar, ...publicTotals, bio });
+  await role("authenticated", member);
+  const ownTotals = (await db.query("SELECT public.my_snow_season() AS totals")).rows[0].totals;
+  for (const key of Object.keys(publicTotals)) assert.equal(ownTotals[key], publicTotals[key]);
+  assert.deepEqual((await saveVisibility(false)).rows[0], {
+    public_id: profile.public_id, bio, avatar_jpeg: avatar, is_public: false,
+  });
+  await role("authenticated", reader);
+  assert.equal((await details()).rows.length, 0);
+  await role("authenticated", member);
+  await saveVisibility(true);
   await role("anon");
   const authors = await db.query("SELECT * FROM public.snow_post_authors($1::bigint[]) ORDER BY post_id", [[guestPost.id, memberPost.id]]);
   assert.deepEqual(authors.rows.map(({ is_guest, profile_id }) => [is_guest, profile_id]), [[true, null], [false, null]]);
   await assert.rejects(publicProfile(), { code: "42501" });
   await assert.rejects(summary(), { code: "42501" });
+  await assert.rejects(details(), { code: "42501" });
   const anonymousAuthors = await db.query("SELECT * FROM public.snow_post_author_details($1::bigint[]) ORDER BY post_id", [[guestPost.id, memberPost.id]]);
   assert.ok(anonymousAuthors.rows.every(({ avatar_jpeg, profile_id }) => avatar_jpeg === null && profile_id === null));
 
   await role("authenticated", guest);
   assert.equal((await publicProfile()).rows.length, 0);
   assert.equal((await summary()).rows.length, 0);
+  assert.equal((await details()).rows.length, 0);
   await assert.rejects(db.query("SELECT public.set_snow_post_like($1,true)", [memberPost.id]), { code: "42501" });
   await assert.rejects(db.query("SELECT public.report_snow_post($1,'spam')", [memberPost.id]), { code: "42501" });
   await role("authenticated", member);
@@ -101,7 +138,7 @@ try {
   await db.exec("UPDATE user_profiles SET is_public=false");
   assert.equal((await publicProfile()).rows.length, 0);
   assert.equal((await summary()).rows.length, 0);
-  console.log("PASS: guest posting and restrictions, profile upsert, separate member access, post author images, seasonal stats and privacy.");
+  console.log("PASS: guest posting and restrictions, profile upsert, separate member access, post author images, matching historical season totals, bio validation and privacy.");
 } finally {
   await db.close();
 }

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useLanguage } from "@/components/language-provider";
 import { MemberInvitation } from "@/components/member-invitation";
-import { MyProfile, type Profile } from "@/components/my-profile";
+import { MyProfile, readProfile, type Profile } from "@/components/my-profile";
 import { MySnowCalendar } from "@/components/my-snow-calendar";
 import { OwnerPostActions } from "@/components/owner-post-actions";
 import { PageShell } from "@/components/ui";
@@ -59,10 +59,15 @@ function AccountPage({ userId }: { userId: string }) {
         if (controller.signal.aborted) return;
         if (error) setProfileLoadFailed(true);
         else if (data) {
-          setProfile({ nickname: data.nickname, avatar_jpeg: data.avatar_jpeg, is_public: data.is_public, public_id: data.public_id });
+          setProfile(readProfile(data));
         } else {
-          const { error: visibilityError } = await client.from("user_profiles").select("is_public").limit(0).abortSignal(controller.signal);
-          if (!controller.signal.aborted) setProfile({ nickname: "", avatar_jpeg: null, is_public: visibilityError ? undefined : false });
+          const details = await client.from("user_profiles").select("bio,is_public").limit(0).abortSignal(controller.signal);
+          if (controller.signal.aborted) return;
+          if (!details.error) setProfile({ nickname: "", avatar_jpeg: null, is_public: false, bio: "" });
+          else {
+            const { error: visibilityError } = await client.from("user_profiles").select("is_public").limit(0).abortSignal(controller.signal);
+            if (!controller.signal.aborted) setProfile({ nickname: "", avatar_jpeg: null, is_public: visibilityError ? undefined : false });
+          }
         }
       });
     void client.from("user_favorite_resorts").select("resort_id").eq("user_id", userId)

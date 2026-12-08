@@ -7,7 +7,11 @@ import { useRef, useState, type FormEvent } from "react";
 import { useLanguage } from "@/components/language-provider";
 import { supabase } from "@/lib/supabase";
 
-export type Profile = { nickname: string; avatar_jpeg: string | null; is_public?: boolean; public_id?: string };
+export type Profile = { nickname: string; avatar_jpeg: string | null; is_public?: boolean; public_id?: string; bio?: string };
+
+export function readProfile(row: Profile): Profile {
+  return { nickname: row.nickname, avatar_jpeg: row.avatar_jpeg, is_public: row.is_public, public_id: row.public_id, bio: row.bio };
+}
 
 async function profileImage(file: File): Promise<string> {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) throw new Error();
@@ -39,7 +43,10 @@ export function MyProfile({ userId, profile, loadFailed, onSaved }: {
   const [converting, setConverting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
-  const busy = converting || saving;
+  const [pendingVisibility, setPendingVisibility] = useState<boolean>();
+  const [visibilityError, setVisibilityError] = useState(false);
+  const busy = converting || saving || pendingVisibility !== undefined;
+  const bioLength = [...(draft?.bio ?? "")].length;
   const shown = draft ?? profile;
 
   async function preview(file?: File) {
@@ -62,17 +69,38 @@ export function MyProfile({ userId, profile, loadFailed, onSaved }: {
     setNotice("");
   }
 
+  async function saveVisibility(is_public: boolean) {
+    if (!profile || !supabase || busy || is_public === profile.is_public) return;
+    setPendingVisibility(is_public);
+    setVisibilityError(false);
+    try {
+      const { data, error } = await supabase.from("user_profiles")
+        .upsert({ user_id: userId, is_public }, { onConflict: "user_id", defaultToNull: false })
+        .select("*").single();
+      if (error || !data || data.is_public !== is_public) throw new Error();
+      onSaved(readProfile(data));
+    } catch {
+      setVisibilityError(true);
+    } finally {
+      setPendingVisibility(undefined);
+    }
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || !supabase || busy) return;
-    const { public_id, ...editable } = draft;
-    const updated = { ...editable, nickname: draft.nickname.trim() };
+    if (!draft || !supabase || busy || bioLength > 200) return;
+    const updated = {
+      user_id: userId,
+      avatar_jpeg: draft.avatar_jpeg,
+      ...(editingNickname ? { nickname: draft.nickname.trim(), bio: draft.bio } : {}),
+    };
     setSaving(true);
     setNotice("");
     try {
-      const { data, error } = await supabase.from("user_profiles").upsert({ user_id: userId, ...updated }).select("*").single();
+      const { data, error } = await supabase.from("user_profiles").upsert(updated, { defaultToNull: false }).select("*").single();
+      if (error?.code === "22023") { setNotice("自己紹介の内容を見直してください。"); return; }
       if (error || !data) throw new Error();
-      onSaved({ nickname: data.nickname, avatar_jpeg: data.avatar_jpeg, is_public: data.is_public, public_id: data.public_id ?? public_id });
+      onSaved(readProfile(data));
       closeEditor();
       setNotice("プロフィールを保存しました。");
     } catch {
@@ -113,6 +141,22 @@ export function MyProfile({ userId, profile, loadFailed, onSaved }: {
       </div>
     </div>
 
+    {profile?.bio?.trim() && <div className="space-y-1">
+      <h2 className="text-sm font-semibold">{t("自己紹介")}</h2>
+      <p className="whitespace-pre-wrap wrap-anywhere text-sm">{profile.bio}</p>
+    </div>}
+    {profile?.is_public !== undefined && <div className="space-y-1 border-t border-brand/15 pt-3">
+      <label className="flex min-h-11 items-center gap-3 font-semibold">
+        <input type="checkbox" checked={pendingVisibility ?? profile.is_public} disabled={busy}
+          aria-describedby="profile-visibility-help" onChange={(event) => void saveVisibility(event.target.checked)} />
+        {t("プロフィールを公開する")}
+      </label>
+      <p id="profile-visibility-help" className="text-sm text-slate-600">
+        {t("公開すると、他の会員に名前・画像・自己紹介・今シーズンの集計が表示されます。非公開は自分だけに表示されます。")}
+      </p>
+      {pendingVisibility !== undefined && <p role="status" className="text-sm">{t("保存中…")}</p>}
+      {visibilityError && <p role="alert" className="text-sm text-red-700">{t("公開設定を保存できませんでした。元の状態に戻しました。")}</p>}
+    </div>}
     {profile?.is_public && profile.public_id && <Link href={"/profile/" + profile.public_id} className="inline-flex min-h-11 items-center text-sm text-brand underline">
       {t("公開プロフィールを見る")}
     </Link>}
@@ -123,13 +167,19 @@ export function MyProfile({ userId, profile, loadFailed, onSaved }: {
         <input name="nickname" className="ui-input" maxLength={30} value={draft.nickname} disabled={saving}
           onChange={(event) => setDraft({ ...draft, nickname: event.target.value })} />
       </label>}
-      {editingNickname && profile?.is_public !== undefined && <label className="flex min-h-11 items-start gap-2 text-sm">
-        <input type="checkbox" checked={!!draft.is_public} disabled={saving}
-          onChange={(event) => setDraft({ ...draft, is_public: event.target.checked })} />
-        {t("ニックネームと画像を他の会員に公開する")}
-      </label>}
+      {editingNickname && draft.bio !== undefined && <div className="space-y-1">
+        <label className="block text-sm">{t("自己紹介")}
+          <textarea name="bio" rows={4} className="ui-input resize-y" value={draft.bio} disabled={saving}
+            aria-describedby="profile-bio-help" aria-invalid={bioLength > 200}
+            onChange={(event) => setDraft({ ...draft, bio: event.target.value })} />
+        </label>
+        <p id="profile-bio-help" className={bioLength > 200 ? "text-xs text-red-700" : "text-xs text-slate-600"}>
+          {t("任意・{count}/200文字", { count: bioLength })}
+          {bioLength > 200 && <> {t("自己紹介は200文字以内で入力してください。")}</>}
+        </p>
+      </div>}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" className="ui-primary" disabled={busy}>{t(saving ? "保存中…" : "保存")}</button>
+        <button type="submit" className="ui-primary" disabled={busy || bioLength > 200}>{t(saving ? "保存中…" : "保存")}</button>
         <button type="button" className="ui-secondary" disabled={busy} onClick={closeEditor}>{t("キャンセル")}</button>
         {draft.avatar_jpeg && <button type="button" className="ui-secondary" disabled={busy}
           onClick={() => setDraft({ ...draft, avatar_jpeg: null })}>{t("画像を削除")}</button>}

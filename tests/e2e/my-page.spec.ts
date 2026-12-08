@@ -13,8 +13,10 @@ test.beforeEach(async ({ request }) => { await request.post(fixture + "/__contro
 test("English My page keeps history private and refreshes metrics after deletion", async ({ page }) => {
   let deleted = false;
   const publicId = "9ab235dd-a831-4ace-8dcb-0136670e42a1";
-  let profile = { nickname: "Snow Rider", avatar_jpeg: null as string | null, is_public: false, public_id: publicId };
+  let profile = { nickname: "Snow Rider", avatar_jpeg: null as string | null, is_public: false, public_id: publicId, bio: "" };
   let savedProfiles = 0;
+  let failNextVisibility = false;
+  const bio = "Snow days 🏂\n<script>window.bioRan=true</script>";
   const queriedDays: Array<string | null> = [];
   const now = new Date();
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo", dateStyle: "short" }).format(now);
@@ -35,14 +37,22 @@ test("English My page keeps history private and refreshes metrics after deletion
     }
     if (url.pathname.endsWith("/user_profiles")) {
       if (route.request().method() === "POST") {
-        const { nickname, avatar_jpeg, is_public } = route.request().postDataJSON();
-        profile = { nickname, avatar_jpeg, is_public, public_id: publicId };
+        const { user_id, ...changes } = route.request().postDataJSON();
+        expect(user_id).toBeTruthy();
+        if ("is_public" in changes) {
+          expect(Object.keys(changes)).toEqual(["is_public"]);
+          if (failNextVisibility) {
+            failNextVisibility = false;
+            return route.fulfill({ status: 503, json: { message: "Fixture save failure" } });
+          }
+        }
+        profile = { ...profile, ...changes };
         savedProfiles++;
         return route.fulfill({ status: 201, json: profile });
       }
       return route.fulfill({ json: profile });
     }
-    if (url.pathname.endsWith("/rpc/public_snow_profile_summary")) return route.fulfill({ json: profile.is_public ? [{ ...profile, day_count: 1, post_count: 1, like_count: 4 }] : [] });
+    if (url.pathname.endsWith("/rpc/public_snow_profile_details")) return route.fulfill({ json: profile.is_public ? [{ ...profile, day_count: 1, post_count: 1, like_count: 4 }] : [] });
     if (url.pathname.endsWith("/user_favorite_resorts")) return route.fulfill({ json: [] });
     if (url.pathname === "/api/posts/manage" && route.request().method() === "DELETE") {
       deleted = true;
@@ -90,17 +100,33 @@ test("English My page keeps history private and refreshes metrics after deletion
 
   await page.getByRole("button", { name: "Edit profile" }).click();
   await page.getByLabel("Nickname", { exact: true }).fill("New rider");
-  await page.getByLabel("Share your nickname and picture with other members").check();
+  await page.getByRole("textbox", { name: "Bio", exact: true }).fill("🏂".repeat(201));
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await page.getByRole("textbox", { name: "Bio", exact: true }).fill(bio);
   await page.getByRole("button", { name: "Remove profile picture" }).click();
   await expect(avatar.locator("img")).toHaveCount(0);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("New rider", { exact: true })).toBeVisible();
-  expect(profile).toEqual({ nickname: "New rider", avatar_jpeg: null, is_public: true, public_id: publicId });
+  expect(profile).toEqual({ nickname: "New rider", avatar_jpeg: null, is_public: false, public_id: publicId, bio });
+  await expect(page.getByText(bio)).toBeVisible();
+  const visibility = page.getByRole("checkbox", { name: "Make my profile public" });
+  failNextVisibility = true;
+  await visibility.check();
+  await expect(page.getByRole("alert")).toContainText("Your previous setting was restored.");
+  await expect(visibility).not.toBeChecked();
+  expect(profile.is_public).toBe(false);
+  await visibility.check();
+  await expect(page.getByRole("link", { name: "View public profile" })).toBeVisible();
+  expect(profile.is_public).toBe(true);
+  await page.reload();
+  await expect(visibility).toBeChecked();
   await page.getByRole("link", { name: "View public profile" }).click();
   await expect(page.getByRole("heading", { name: "Public profile" })).toBeVisible();
   await expect(page.locator("main").getByText("New rider", { exact: true })).toBeVisible();
+  await expect(page.getByText(bio)).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, "bioRan"))).toBeUndefined();
   await page.goto("/me");
-  expect(savedProfiles).toBe(3);
+  expect(savedProfiles).toBe(4);
 
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Delete", exact: true }).click();
@@ -142,9 +168,9 @@ test("another member can open the author's photo and seasonal totals from a post
   await page.route("**/rpc/snow_post_author_details", (route) => route.fulfill({ json: [{
     post_id: 1, is_guest: false, profile_id: profileId, nickname: "別の滑り手", avatar_jpeg: avatar,
   }] }));
-  await page.route("**/rpc/public_snow_profile_summary", (route) => {
+  await page.route("**/rpc/public_snow_profile_details", (route) => {
     expect(route.request().postDataJSON().p_profile).toBe(profileId);
-    return route.fulfill({ json: [{ nickname: "別の滑り手", avatar_jpeg: avatar, day_count: 2, post_count: 5, like_count: 7 }] });
+    return route.fulfill({ json: [{ nickname: "別の滑り手", avatar_jpeg: avatar, day_count: 2, post_count: 5, like_count: 7, bio: "" }] });
   });
   await login(page, "/resort/" + encodeURIComponent("オーンズ"));
   const author = page.getByRole("link", { name: "別の滑り手", exact: true });
@@ -155,6 +181,7 @@ test("another member can open the author's photo and seasonal totals from a post
   await expect(profile.getByText("別の滑り手", { exact: true })).toBeVisible();
   await expect(profile.locator("img")).toBeVisible();
   await expect(profile.getByRole("definition")).toHaveText(["2", "5", "7"]);
+  await expect(profile.getByRole("heading", { name: "自己紹介" })).toHaveCount(0);
 
   await page.goto("/?tab=live");
   await expect(page.getByRole("link", { name: "別の滑り手", exact: true }).locator("img")).toBeVisible();
