@@ -89,7 +89,7 @@ test("English My page keeps history private and refreshes metrics after deletion
   expect(profile.avatar_jpeg).not.toBe(originalAvatar);
 
   await page.getByRole("button", { name: "Edit profile" }).click();
-  await page.getByLabel("Nickname").fill("New rider");
+  await page.getByLabel("Nickname", { exact: true }).fill("New rider");
   await page.getByLabel("Share your nickname and picture with other members").check();
   await page.getByRole("button", { name: "Remove profile picture" }).click();
   await expect(avatar.locator("img")).toHaveCount(0);
@@ -110,7 +110,7 @@ test("English My page keeps history private and refreshes metrics after deletion
   await page.getByLabel("Language").selectOption("ja");
   await expect(page.getByRole("button", { name: "プロフィール画像を選択" })).toBeVisible();
   await page.getByRole("button", { name: "プロフィールを編集" }).click();
-  await expect(page.getByLabel("ニックネーム")).toHaveValue("New rider");
+  await expect(page.getByLabel("ニックネーム", { exact: true })).toHaveValue("New rider");
 });
 
 test("Japanese detail adds and removes a like through the existing session", async ({ page }) => {
