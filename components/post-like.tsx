@@ -25,7 +25,12 @@ export function usePostReactions(ids: number[], viewer: string, revision: string
       const failed = responses.some((response) => response.error);
       setResult({ scope, failed, rows: failed ? [] : responses.flatMap((response) => response.data ?? []) });
     }).catch(() => { if (active) setResult({ scope, failed: true, rows: [] }); });
-    void Promise.all(batches.map((p_ids) => client.rpc("snow_post_authors", { p_ids }))).then((responses) => {
+    void Promise.all(batches.map(async (p_ids) => {
+      const details = await client.rpc("snow_post_author_details", { p_ids });
+      return details.error?.code === "PGRST202"
+        ? client.rpc("snow_post_authors", { p_ids })
+        : details;
+    })).then((responses) => {
       if (active) setAuthors({ scope, rows: responses.flatMap((response) => response.data ?? []) });
     }).catch(() => { if (active) setAuthors({ scope, rows: [] }); });
     return () => { active = false; };

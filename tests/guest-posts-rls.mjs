@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 const { PGlite } = await import(process.env.OWNER_PGLITE_MODULE);
 const db = new PGlite();
 const migrations = ["20261115000100", "20261120000100", "20261121000300", "20261121000400", "20261122000100",
-  "20261122000200", "20261124000200", "20261207000100", "20261208000100"];
+  "20261122000200", "20261124000200", "20261207000100", "20261208000100", "20261208000200"];
 const guest = "11111111-1111-4111-8111-111111111111";
 const member = "22222222-2222-4222-8222-222222222222";
+const reader = "44444444-4444-4444-8444-444444444444";
 const unconfirmed = "33333333-3333-4333-8333-333333333333";
 const role = (name, id = "") => db.exec(`RESET ROLE; SET ROLE ${name}; SET request.jwt.claim.sub='${id}';`);
 const sample = { resort: "", area: "山頂・上部", snow_type: "湿雪", snowfall: "ほぼ無し", roughness: "きれい", crowd: "普通", comment: "local test" };
@@ -21,12 +22,15 @@ try {
     INSERT INTO auth.users VALUES
       ('${guest}',NULL,NULL,true),
       ('${member}','member@example.test',now(),false),
+      ('${reader}','reader@example.test',now(),false),
       ('${unconfirmed}','unconfirmed@example.test',NULL,false);`);
   for (const file of readdirSync("supabase/migrations").sort().filter((name) => migrations.some((id) => name.startsWith(id)))) {
     await db.exec(readFileSync("supabase/migrations/" + file, "utf8"));
   }
   const { rows: audit } = await db.query(readFileSync("supabase/audit/guest-posts-development-readonly.sql", "utf8"));
   assert.ok(audit.every((row) => row.ok), JSON.stringify(audit));
+  const profileAudit = await db.query(readFileSync("supabase/audit/public-profile-development-readonly.sql", "utf8"));
+  assert.ok(profileAudit.rows.every((row) => row.ok), JSON.stringify(profileAudit.rows));
   const { rows: [resort] } = await db.query("SELECT id,name FROM public.resorts WHERE is_active ORDER BY id LIMIT 1");
   sample.resort = resort.name;
 
@@ -49,19 +53,40 @@ try {
   assert.equal((await post()).allowed, true);
   const profile = (await db.query("INSERT INTO user_profiles(nickname,is_public) VALUES ('Skier',true) RETURNING public_id")).rows[0];
   assert.notEqual(profile.public_id, member);
+  const avatar = "data:image/jpeg;base64,/9j/AA==";
+  const saved = (await db.query(`INSERT INTO user_profiles (user_id,nickname,avatar_jpeg,is_public)
+    VALUES ($1,'Skier',$2,true) ON CONFLICT (user_id) DO UPDATE
+    SET nickname=excluded.nickname,avatar_jpeg=excluded.avatar_jpeg,is_public=excluded.is_public
+    RETURNING is_public,public_id,avatar_jpeg`, [member, avatar])).rows[0];
+  assert.deepEqual(saved, { is_public: true, public_id: profile.public_id, avatar_jpeg: avatar });
+  const summary = () => db.query("SELECT * FROM public.public_snow_profile_summary($1)", [profile.public_id]);
   const publicProfile = () => db.query("SELECT * FROM public.public_snow_profile($1)", [profile.public_id]);
-  assert.deepEqual((await publicProfile()).rows[0], { nickname: "Skier", avatar_jpeg: null });
+  assert.deepEqual((await publicProfile()).rows[0], { nickname: "Skier", avatar_jpeg: avatar });
 
   await db.exec("RESET ROLE");
   const { rows: [guestPost] } = await db.query("SELECT id FROM snownow_private.snow_posts WHERE user_id=$1", [guest]);
   const { rows: [memberPost] } = await db.query("SELECT id FROM snownow_private.snow_posts WHERE user_id=$1", [member]);
+  // A second report on the same day must not increment ski days.
+  await db.query(`INSERT INTO snownow_private.snow_posts
+    (user_id,resort,area,snow_type,snowfall,roughness,crowd,comment,created_at)
+    VALUES ($1,$2,'山頂・上部','パウダー','ほぼ無し','きれい','普通','same day',statement_timestamp())`, [member, resort.name]);
+  await role("authenticated", reader);
+  assert.deepEqual((await publicProfile()).rows[0], { nickname: "Skier", avatar_jpeg: avatar });
+  await db.query("SELECT public.set_snow_post_like($1,true)", [memberPost.id]);
+  const viewerRows = await db.query("SELECT * FROM public.snow_post_author_details($1::bigint[])", [[memberPost.id]]);
+  assert.deepEqual(viewerRows.rows[0], { post_id: memberPost.id, is_guest: false, profile_id: profile.public_id, nickname: "Skier", avatar_jpeg: avatar });
+  assert.deepEqual((await summary()).rows[0], { nickname: "Skier", avatar_jpeg: avatar, day_count: 1, post_count: 2, like_count: 1 });
   await role("anon");
   const authors = await db.query("SELECT * FROM public.snow_post_authors($1::bigint[]) ORDER BY post_id", [[guestPost.id, memberPost.id]]);
   assert.deepEqual(authors.rows.map(({ is_guest, profile_id }) => [is_guest, profile_id]), [[true, null], [false, null]]);
   await assert.rejects(publicProfile(), { code: "42501" });
+  await assert.rejects(summary(), { code: "42501" });
+  const anonymousAuthors = await db.query("SELECT * FROM public.snow_post_author_details($1::bigint[]) ORDER BY post_id", [[guestPost.id, memberPost.id]]);
+  assert.ok(anonymousAuthors.rows.every(({ avatar_jpeg, profile_id }) => avatar_jpeg === null && profile_id === null));
 
   await role("authenticated", guest);
   assert.equal((await publicProfile()).rows.length, 0);
+  assert.equal((await summary()).rows.length, 0);
   await assert.rejects(db.query("SELECT public.set_snow_post_like($1,true)", [memberPost.id]), { code: "42501" });
   await assert.rejects(db.query("SELECT public.report_snow_post($1,'spam')", [memberPost.id]), { code: "42501" });
   await role("authenticated", member);
@@ -69,9 +94,14 @@ try {
   await db.query("SELECT public.block_snow_post_author($1)", [guestPost.id]);
   assert.equal((await db.query("SELECT * FROM public.snow_post_authors($1::bigint[])", [[guestPost.id]])).rows.length, 0);
 
+  await role("authenticated", reader);
+  await db.query("SELECT public.block_snow_post_author($1)", [memberPost.id]);
+  assert.equal((await summary()).rows.length, 0);
+  await role("authenticated", member);
   await db.exec("UPDATE user_profiles SET is_public=false");
   assert.equal((await publicProfile()).rows.length, 0);
-  console.log("PASS: 5 audit checks, guest posting/cooldown, moderation, member-only features and profile opt-in.");
+  assert.equal((await summary()).rows.length, 0);
+  console.log("PASS: guest posting and restrictions, profile upsert, separate member access, post author images, seasonal stats and privacy.");
 } finally {
   await db.close();
 }

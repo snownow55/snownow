@@ -1,7 +1,8 @@
+import Image from "next/image";
 import Link from "next/link";
 import { useLanguage } from "./language-provider";
 
-export type PostAuthor = { post_id: number; is_guest: boolean; profile_id: string | null; nickname: string | null };
+export type PostAuthor = { post_id: number; is_guest: boolean; profile_id: string | null; nickname: string | null; avatar_jpeg?: string | null };
 
 export function PersonSilhouette({ size }: { size: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
@@ -17,6 +18,13 @@ export function PostAuthorLabel({ author }: { author: PostAuthor }) {
     {t("匿名ユーザー")}
   </p>;
   if (!author.profile_id) return null;
-  return <Link className="mt-1 inline-flex min-h-11 items-center text-xs text-brand underline"
-    href={"/profile/" + author.profile_id}>{author.nickname || t("公開プロフィール")}</Link>;
+  return <Link className="mt-1 inline-flex min-h-11 max-w-full items-center gap-2 text-sm text-brand underline"
+    href={"/profile/" + author.profile_id}>
+    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-soft">
+      {author.avatar_jpeg
+        ? <Image src={author.avatar_jpeg} width={32} height={32} alt="" unoptimized className="size-8 rounded-full object-cover" />
+        : <PersonSilhouette size={19} />}
+    </span>
+    <span className="wrap-anywhere">{author.nickname || t("SNOW VIKING会員")}</span>
+  </Link>;
 }

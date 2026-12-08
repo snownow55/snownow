@@ -42,7 +42,7 @@ test("English My page keeps history private and refreshes metrics after deletion
       }
       return route.fulfill({ json: profile });
     }
-    if (url.pathname.endsWith("/rpc/public_snow_profile")) return route.fulfill({ json: profile.is_public ? [profile] : [] });
+    if (url.pathname.endsWith("/rpc/public_snow_profile_summary")) return route.fulfill({ json: profile.is_public ? [{ ...profile, day_count: 1, post_count: 1, like_count: 4 }] : [] });
     if (url.pathname.endsWith("/user_favorite_resorts")) return route.fulfill({ json: [] });
     if (url.pathname === "/api/posts/manage" && route.request().method() === "DELETE") {
       deleted = true;
@@ -134,4 +134,28 @@ test("Japanese detail adds and removes a like through the existing session", asy
   await expect(remove).toHaveAttribute("aria-pressed", "true");
   await remove.click();
   await expect(add).toBeVisible();
+});
+
+test("another member can open the author's photo and seasonal totals from a post", async ({ page }) => {
+  const profileId = "9ab235dd-a831-4ace-8dcb-0136670e42a1";
+  const avatar = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==";
+  await page.route("**/rpc/snow_post_author_details", (route) => route.fulfill({ json: [{
+    post_id: 1, is_guest: false, profile_id: profileId, nickname: "別の滑り手", avatar_jpeg: avatar,
+  }] }));
+  await page.route("**/rpc/public_snow_profile_summary", (route) => {
+    expect(route.request().postDataJSON().p_profile).toBe(profileId);
+    return route.fulfill({ json: [{ nickname: "別の滑り手", avatar_jpeg: avatar, day_count: 2, post_count: 5, like_count: 7 }] });
+  });
+  await login(page, "/resort/" + encodeURIComponent("オーンズ"));
+  const author = page.getByRole("link", { name: "別の滑り手", exact: true });
+  await expect(author.locator("img")).toBeVisible();
+  await author.click();
+  await expect(page).toHaveURL(new RegExp("/profile/" + profileId + "$"));
+  const profile = page.getByRole("main");
+  await expect(profile.getByText("別の滑り手", { exact: true })).toBeVisible();
+  await expect(profile.locator("img")).toBeVisible();
+  await expect(profile.getByRole("definition")).toHaveText(["2", "5", "7"]);
+
+  await page.goto("/?tab=live");
+  await expect(page.getByRole("link", { name: "別の滑り手", exact: true }).locator("img")).toBeVisible();
 });
