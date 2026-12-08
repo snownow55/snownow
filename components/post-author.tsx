@@ -18,7 +18,7 @@ export function PostAuthorLabel({ author }: { author: PostAuthor }) {
     {t("匿名ユーザー")}
   </p>;
   if (!author.profile_id) return null;
-  return <Link className="mt-1 inline-flex min-h-11 max-w-full flex-wrap items-center gap-2 text-sm text-brand underline"
+  return <Link className="mt-1 inline-flex min-h-11 max-w-full flex-wrap items-center gap-2 text-sm text-brand no-underline"
     href={"/profile/" + author.profile_id}>
     <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-soft">
       {author.avatar_jpeg
@@ -26,6 +26,6 @@ export function PostAuthorLabel({ author }: { author: PostAuthor }) {
         : <PersonSilhouette size={19} />}
     </span>
     <span className="wrap-anywhere">{author.nickname || t("SNOW VIKING会員")}</span>
-    {author.is_following && <span className="shrink-0 rounded-full bg-brand-soft px-2 py-0.5 text-xs no-underline">{t("フォロー中")}</span>}
+    {author.is_following && <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent">{t("フォロー中")}</span>}
   </Link>;
 }

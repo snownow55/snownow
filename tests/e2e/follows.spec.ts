@@ -62,10 +62,23 @@ test("members follow contributors, open both lists, and filter reports by contri
   await page.getByRole("button", { name: "フォロワー数 1", exact: true }).click();
   await expect(page.getByRole("link", { name: follower.nickname })).toHaveAttribute("href", "/profile/" + followerId);
 
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/resort/" + encodeURIComponent("オーンズ"));
+  await page.getByLabel("表示言語").selectOption("en");
+  const detailAuthor = page.getByRole("link", { name: new RegExp(author.nickname) });
+  await expect(detailAuthor).toHaveCSS("text-decoration-line", "none");
+  await expect(detailAuthor.getByText("Following", { exact: true })).toHaveCSS("color", "rgb(185, 71, 19)");
+  await expect(detailAuthor.getByText("Following", { exact: true })).toHaveCSS("background-color", "rgb(255, 243, 232)");
+  await page.getByLabel("Language").selectOption("ja");
+  await page.setViewportSize({ width: 390, height: 844 });
+
   await page.goto("/?tab=live");
   await expect(page.getByRole("button", { name: "すべて", exact: true })).toHaveAttribute("aria-pressed", "true");
   const card = page.getByRole("article", { name: "スノークルーズオーンズ" });
-  await expect(card.getByText("フォロー中", { exact: true })).toBeVisible();
+  const cardAuthor = card.getByRole("link", { name: new RegExp(author.nickname) });
+  await expect(cardAuthor).toHaveCSS("text-decoration-line", "none");
+  await expect(cardAuthor.getByText("フォロー中", { exact: true })).toHaveCSS("color", "rgb(185, 71, 19)");
+  await expect(cardAuthor.getByText("フォロー中", { exact: true })).toHaveCSS("background-color", "rgb(255, 243, 232)");
   await page.getByRole("button", { name: "フォロー中", exact: true }).click();
   await expect(card.getByText(report.comment)).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(1);
