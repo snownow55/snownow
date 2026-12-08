@@ -112,7 +112,7 @@ test("English My page keeps history private and refreshes metrics after deletion
   const visibility = page.getByRole("checkbox", { name: "Make my profile public" });
   failNextVisibility = true;
   await visibility.check();
-  await expect(page.getByRole("alert")).toContainText("Your previous setting was restored.");
+  await expect(page.getByRole("alert").filter({ hasText: "Your previous setting was restored." })).toBeVisible();
   await expect(visibility).not.toBeChecked();
   expect(profile.is_public).toBe(false);
   await visibility.check();
