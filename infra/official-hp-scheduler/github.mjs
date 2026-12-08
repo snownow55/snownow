@@ -6,7 +6,7 @@ export function githubClient(token, request = fetch) {
   function api(path, init) {
     return request(repository + path, {
       ...init,
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(6_000),
       headers: {
         Accept: "application/vnd.github+json",

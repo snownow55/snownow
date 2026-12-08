@@ -24,7 +24,7 @@ function fixture(t, env, respond) {
   t.mock.method(Date, "now", () => now);
   t.mock.method(console, "log", () => {});
   t.mock.method(globalThis, "fetch", async (url, request) => {
-    const call = { url: new URL(url), method: request.method ?? "GET", body: request.body && JSON.parse(request.body) };
+    const call = { redirect: request.redirect, url: new URL(url), method: request.method ?? "GET", body: request.body && JSON.parse(request.body) };
     requests.push(call);
     return respond(call);
   });
@@ -117,4 +117,16 @@ test("the live start date leaves cutover-day slots in shadow", async (t) => {
   await run.tick(scheduled + 24 * 60 * minute);
   assert.equal(run.requests.length, 1);
   assert.equal(run.requests[0].body.inputs.slot, "2026-12-08/kurodake/07:35");
+});
+
+test("GitHub redirects stop the slot without forwarding credentials or retrying", async (t) => {
+  const env = { MODE: "live", LIVE_FACILITIES: "kurodake", GITHUB_DISPATCH_TOKEN: "fixture" };
+  const run = fixture(t, env, (call) => {
+    assert.equal(call.redirect, "manual");
+    return new Response(null, { status: 302, headers: { Location: "https://example.test/" } });
+  });
+  await run.tick();
+  await run.tick(scheduled + minute);
+  assert.equal(run.requests.length, 1);
+  assert.equal(run.load().state, "failed");
 });
