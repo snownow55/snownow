@@ -35,7 +35,8 @@ export class Scheduler extends DurableObject {
     this.running = true;
     try {
       const now = Date.now();
-      const live = this.env.MODE === "live"
+      const jstDate = new Date(now + timeZoneOffset).toISOString().slice(0, 10);
+      const live = this.env.MODE === "live" && jstDate >= (this.env.LIVE_START_DATE ?? "")
         ? new Set((this.env.LIVE_FACILITIES ?? "").split(",").map((value) => value.trim()).filter(Boolean))
         : new Set();
       for (const slot of dueSlots(now)) {

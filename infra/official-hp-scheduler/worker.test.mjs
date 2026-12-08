@@ -24,7 +24,7 @@ function fixture(t, env, respond) {
   t.mock.method(Date, "now", () => now);
   t.mock.method(console, "log", () => {});
   t.mock.method(globalThis, "fetch", async (url, request) => {
-    const call = { url: new URL(url), method: request.method ?? "GET", body: request.body && JSON.parse(request.body) };
+    const call = { userAgent: request.headers["User-Agent"], redirect: request.redirect, url: new URL(url), method: request.method ?? "GET", body: request.body && JSON.parse(request.body) };
     requests.push(call);
     return respond(call);
   });
@@ -105,4 +105,29 @@ test("an ambiguous failure is reconciled without resending", async (t) => {
   assert.equal(run.requests.filter((request) => request.method === "POST").length, 1);
   await run.tick(scheduled + 45 * minute);
   assert.equal(run.load().state, "unverified");
+});
+
+
+test("the live start date leaves cutover-day slots in shadow", async (t) => {
+  const env = { MODE: "live", LIVE_FACILITIES: "kurodake", LIVE_START_DATE: "2026-12-08", GITHUB_DISPATCH_TOKEN: "fixture" };
+  const run = fixture(t, env, () => new Response(null, { status: 204 }));
+  await run.tick();
+  assert.equal(run.load().state, "shadow");
+  assert.equal(run.requests.length, 0);
+  await run.tick(scheduled + 24 * 60 * minute);
+  assert.equal(run.requests.length, 1);
+  assert.equal(run.requests[0].body.inputs.slot, "2026-12-08/kurodake/07:35");
+});
+
+test("GitHub redirects stop the slot without forwarding credentials or retrying", async (t) => {
+  const env = { MODE: "live", LIVE_FACILITIES: "kurodake", GITHUB_DISPATCH_TOKEN: "fixture" };
+  const run = fixture(t, env, (call) => {
+    assert.equal(call.redirect, "manual");
+    assert.equal(call.userAgent, "snow-viking-official-hp-scheduler");
+    return new Response(null, { status: 302, headers: { Location: "https://example.test/" } });
+  });
+  await run.tick();
+  await run.tick(scheduled + minute);
+  assert.equal(run.requests.length, 1);
+  assert.equal(run.load().state, "failed");
 });

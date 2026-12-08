@@ -9,10 +9,6 @@ on:
         description: Scheduler execution slot
         required: false
         type: string
-  schedule:
-    - cron: '12 22 * * *' # 07:12 JST, following calendar day
-    - cron: '18 23 * * *' # 08:18 JST, following calendar day
-    - cron: '12 0 * * *'  # 09:12 JST, same calendar day
 
 permissions:
   contents: read
@@ -24,7 +20,7 @@ concurrency:
 jobs:
   collect:
     if: >-
-      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') &&
+      github.event_name == 'workflow_dispatch' &&
       github.repository == 'snownow55/snownow' &&
       github.ref == 'refs/heads/main' &&
       github.workflow_ref == 'snownow55/snownow/.github/workflows/collect-official-kokusai.yml@refs/heads/main'
