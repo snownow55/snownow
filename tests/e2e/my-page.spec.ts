@@ -12,6 +12,9 @@ test.beforeEach(async ({ request }) => { await request.post(fixture + "/__contro
 
 test("English My page keeps history private and refreshes metrics after deletion", async ({ page }) => {
   let deleted = false;
+  let profile = { nickname: "Snow Rider", avatar_jpeg: null as string | null };
+  let savedProfiles = 0;
+  const queriedDays: Array<string | null> = [];
   const now = new Date();
   const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo", dateStyle: "short" }).format(now);
   await page.context().addCookies([{ name: "snow-viking-language", value: "en", url: "http://127.0.0.1:3100" }]);
@@ -20,13 +23,24 @@ test("English My page keeps history private and refreshes metrics after deletion
     if (!["127.0.0.1", "localhost"].includes(url.hostname)) throw new Error("Unexpected external request");
     if (url.pathname.endsWith("/rpc/my_snow_season")) return route.fulfill({ json: {
       start: day.slice(0, 4) + "-11-01", today: day, post_count: deleted ? 0 : 1,
-      day_count: deleted ? 0 : 1, like_count: deleted ? 0 : 4, days: deleted ? [] : [day], visits: [],
+      day_count: deleted ? 0 : 1, like_count: deleted ? 0 : 4, days: deleted ? [] : [day, day], visits: [],
     } });
-    if (url.pathname.endsWith("/rpc/my_snow_posts")) return route.fulfill({ json: deleted ? [] : [{
+    if (url.pathname.endsWith("/rpc/my_snow_posts")) {
+      queriedDays.push(route.request().postDataJSON().p_day);
+      return route.fulfill({ json: deleted ? [] : [{
       id: 7, resort: "オーンズ", area: "中腹", snow_type: "パウダー", snowfall: "ほぼ無し", roughness: "きれい", crowd: "普通",
       comment: "Original comment 原文", created_at: now.toISOString(), updated_at: null, like_count: 4,
-    }] });
-    if (url.pathname.endsWith("/user_profiles")) return route.fulfill({ json: { nickname: "Snow Rider", avatar_jpeg: null } });
+      }] });
+    }
+    if (url.pathname.endsWith("/user_profiles")) {
+      if (route.request().method() === "POST") {
+        const { nickname, avatar_jpeg } = route.request().postDataJSON();
+        profile = { nickname, avatar_jpeg };
+        savedProfiles++;
+        return route.fulfill({ status: 201 });
+      }
+      return route.fulfill({ json: profile });
+    }
     if (url.pathname.endsWith("/user_favorite_resorts")) return route.fulfill({ json: [] });
     if (url.pathname === "/api/posts/manage" && route.request().method() === "DELETE") {
       deleted = true;
@@ -40,10 +54,56 @@ test("English My page keeps history private and refreshes metrics after deletion
   await expect(page.getByRole("definition")).toHaveText(["1", "1", "4"]);
   await expect(page.getByText("Original comment 原文")).toBeVisible();
   await expect(page.getByText("Snow Rider", { exact: true })).toBeVisible();
+  const dayButton = page.getByRole("button", { name: new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" }).format(new Date(day)), exact: true });
+  await expect(dayButton.locator("img")).toHaveCount(1);
+  await dayButton.click();
+  await expect(page.getByRole("heading", { name: "My reports" })).toBeFocused();
+  await expect(page.getByText("Original comment 原文")).toBeVisible();
+  expect(queriedDays).toContain(day);
+
+  const avatar = page.getByRole("button", { name: "Choose profile picture" });
+  const choose = async (png: string) => {
+    const chooser = page.waitForEvent("filechooser");
+    await avatar.click();
+    await (await chooser).setFiles({ name: "avatar.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+    await expect(page.getByText("Profile picture preview")).toBeVisible();
+  };
+  await expect(avatar.locator("img")).toHaveCount(0);
+  await choose("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==");
+  await expect(avatar.locator("img")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(avatar.locator("img")).toHaveCount(0);
+  expect(savedProfiles).toBe(0);
+
+  await choose("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Profile saved.")).toBeVisible();
+  const originalAvatar = profile.avatar_jpeg;
+  expect(originalAvatar).toMatch(/^data:image\/jpeg;base64,/);
+
+  await choose("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNkYPjPwMDAxMDAwMDAAAALHwEDmIWXfgAAAABJRU5ErkJggg==");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Profile saved.")).toBeVisible();
+  expect(profile.avatar_jpeg).not.toBe(originalAvatar);
+
+  await page.getByRole("button", { name: "Edit profile" }).click();
+  await page.getByLabel("Nickname").fill("New rider");
+  await page.getByRole("button", { name: "Remove profile picture" }).click();
+  await expect(avatar.locator("img")).toHaveCount(0);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("New rider", { exact: true })).toBeVisible();
+  expect(profile).toEqual({ nickname: "New rider", avatar_jpeg: null });
+  expect(savedProfiles).toBe(3);
+
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByRole("definition")).toHaveText(["0", "0", "0"]);
   await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "My reports" }) }).getByText("No reports yet")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByLabel("Language").selectOption("ja");
+  await expect(page.getByRole("button", { name: "プロフィール画像を選択" })).toBeVisible();
+  await page.getByRole("button", { name: "プロフィールを編集" }).click();
+  await expect(page.getByLabel("ニックネーム")).toHaveValue("New rider");
 });
 
 test("Japanese detail adds and removes a like through the existing session", async ({ page }) => {

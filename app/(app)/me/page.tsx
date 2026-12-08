@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useLanguage } from "@/components/language-provider";
+import { MyProfile, type Profile } from "@/components/my-profile";
 import { MySnowCalendar } from "@/components/my-snow-calendar";
 import { OwnerPostActions } from "@/components/owner-post-actions";
 import { PageShell } from "@/components/ui";
@@ -15,31 +15,10 @@ import type { PostEdit } from "@/lib/post-edit";
 import { supabase } from "@/lib/supabase";
 import { useResortMaster } from "@/lib/use-resort-master";
 
-type Profile = { nickname: string; avatar_jpeg: string | null };
 type Season = { start: string; today: string; post_count: number; day_count: number; like_count: number; days: string[];
   visits: { resort: string; post_count: number; day_count: number }[] };
 type HistoryPost = PostEdit & { id: number; resort: string; created_at: string; updated_at: string | null; like_count: number };
 const pageSize = 20;
-
-async function profileImage(file: File): Promise<string> {
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) throw new Error();
-  const image = await createImageBitmap(file);
-  try {
-    const size = Math.min(image.width, image.height);
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 128;
-    const context = canvas.getContext("2d");
-    if (!context || !size) throw new Error();
-    context.fillStyle = "#fff";
-    context.fillRect(0, 0, 128, 128);
-    context.drawImage(image, (image.width - size) / 2, (image.height - size) / 2, size, size, 0, 0, 128, 128);
-    const jpeg = canvas.toDataURL("image/jpeg", 0.76);
-    if (!jpeg.startsWith("data:image/jpeg;base64,/9j/") || jpeg.length > 65536) throw new Error();
-    return jpeg;
-  } finally {
-    image.close();
-  }
-}
 
 function AccountPage({ userId }: { userId: string }) {
   useEffect(() => {
@@ -55,9 +34,7 @@ function AccountPage({ userId }: { userId: string }) {
   const [favoriteIds, setFavoriteIds] = useState<number[]>();
   const [profileLoadFailed, setProfileLoadFailed] = useState(false);
   const [favoriteLoadFailed, setFavoriteLoadFailed] = useState(false);
-  const [profileNotice, setProfileNotice] = useState("");
   const [favoriteNotice, setFavoriteNotice] = useState("");
-  const [profileBusy, setProfileBusy] = useState(false);
   const [favoriteBusy, setFavoriteBusy] = useState(false);
   const [favorite, setFavorite] = useState("");
   const [day, setDay] = useState<string | null>(null);
@@ -109,31 +86,6 @@ function AccountPage({ userId }: { userId: string }) {
     return () => controller.abort();
   }, [day, offset, historyKey]);
 
-  async function saveProfile(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!profile || !supabase || profileBusy) return;
-    const form = new FormData(event.currentTarget);
-    const nickname = String(form.get("nickname") ?? "").trim();
-    setProfileBusy(true);
-    setProfileNotice("");
-    try {
-      const upload = form.get("avatar");
-      let avatar = form.has("remove-avatar") ? null : profile.avatar_jpeg;
-      if (upload instanceof File && upload.size && !form.has("remove-avatar")) {
-        try { avatar = await profileImage(upload); }
-        catch { setProfileNotice("プロフィール画像を読み込めませんでした。"); return; }
-      }
-      const response = await supabase.from("user_profiles").upsert({ user_id: userId, nickname, avatar_jpeg: avatar });
-      if (response.error) throw new Error();
-      setProfile({ nickname, avatar_jpeg: avatar });
-      setProfileNotice("プロフィールを保存しました。");
-    } catch {
-      setProfileNotice("プロフィールを保存できませんでした。");
-    } finally {
-      setProfileBusy(false);
-    }
-  }
-
   async function changeFavorite(id: number, add: boolean) {
     if (!supabase || favoriteBusy || !favoriteIds || !Number.isInteger(id) || id <= 0) return;
     setFavoriteBusy(true);
@@ -159,11 +111,7 @@ function AccountPage({ userId }: { userId: string }) {
 
   const number = new Intl.NumberFormat(locale);
   return <div className="mx-auto max-w-3xl space-y-4 p-4">
-    <header className="flex items-center gap-3">
-      {profile?.avatar_jpeg && <Image src={profile.avatar_jpeg} alt="" width={48} height={48} unoptimized className="size-12 rounded-full" />}
-      <div><h1 className="text-2xl font-bold">{t("マイページ")}</h1>
-        {profile?.nickname && <p className="break-words">{profile.nickname}</p>}</div>
-    </header>
+    <MyProfile userId={userId} profile={profile} loadFailed={profileLoadFailed} onSaved={setProfile} />
     <section className="ui-card p-4">
       <h2 className="mb-2 font-bold">{t("今シーズン")}</h2>
       {season ? <>
@@ -180,19 +128,11 @@ function AccountPage({ userId }: { userId: string }) {
     </section>
 
     {season && <MySnowCalendar today={season.today} start={season.start} days={season.days} selectedDay={day}
-      onSelect={(selection) => { setDay(selection); setOffset(0); }} />}
-
-    <section className="ui-card space-y-3 p-4">
-      <h2 className="font-bold">{t("プロフィール")}</h2>
-      {profile ? <form key={JSON.stringify(profile)} onSubmit={saveProfile} className="space-y-3">
-        <label className="block text-sm">{t("ニックネーム")}<input name="nickname" className="ui-input" maxLength={30} defaultValue={profile.nickname} /></label>
-        <label className="block text-sm">{t("プロフィール画像")}
-          <input name="avatar" type="file" accept="image/jpeg,image/png,image/webp" className="block w-full text-sm" /></label>
-        {profile.avatar_jpeg && <label className="flex items-center gap-2 text-sm"><input name="remove-avatar" type="checkbox" />{t("画像を削除")}</label>}
-        <button type="submit" className="ui-primary" disabled={profileBusy}>{t(profileBusy ? "保存中…" : "保存")}</button>
-      </form> : <p role={profileLoadFailed ? "alert" : "status"}>{t(profileLoadFailed ? "プロフィールを読み込めませんでした。" : "読み込み中…")}</p>}
-      {profileNotice && <p role="status" className="text-sm">{t(profileNotice)}</p>}
-    </section>
+      onSelect={(selection) => {
+        setDay(selection);
+        setOffset(0);
+        if (selection) document.getElementById("my-post-history")?.focus();
+      }} />}
 
     <section className="ui-card space-y-3 p-4">
       <h2 id="favorites" tabIndex={-1} className="font-bold">{t("お気に入りスキー場")}</h2>
@@ -222,7 +162,7 @@ function AccountPage({ userId }: { userId: string }) {
     </section>
 
     <section className="ui-card space-y-3 p-4">
-      <h2 className="font-bold">{t("自分の投稿履歴")}</h2>
+      <h2 id="my-post-history" tabIndex={-1} className="font-bold">{t("自分の投稿履歴")}</h2>
       {day && <p>{day} (JST)</p>}
       {!currentHistory ? <p role="status">{t("読み込み中…")}</p> : !currentHistory.rows
         ? <p role="alert">{t("投稿情報を取得できませんでした。")} <button className="underline" onClick={refresh}>{t("再読み込み")}</button></p>

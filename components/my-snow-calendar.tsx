@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { useLanguage } from "./language-provider";
 
@@ -26,7 +27,7 @@ export function MySnowCalendar({ today, start, days, selectedDay, onSelect }: {
       <p aria-live="polite">{monthName}</p>
       <button type="button" className="ui-secondary" aria-label={t("次の月")} disabled={visibleMonth >= today.slice(0, 7)} onClick={() => move(1)}>›</button>
     </div>
-    <div className="grid grid-cols-7 gap-1 text-center text-xs">
+    <div className="grid grid-cols-7 gap-1 text-center text-sm">
       {Array.from({ length: 7 }, (_, index) =>
         <span key={index}>{weekday.format(new Date(Date.UTC(2026, 0, 4 + index)))}</span>)}
       {Array.from({ length: first.getUTCDay() }, (_, index) => <span key={`blank-${index}`} aria-hidden="true" />)}
@@ -34,10 +35,13 @@ export function MySnowCalendar({ today, start, days, selectedDay, onSelect }: {
         const number = index + 1;
         const day = `${visibleMonth}-${String(number).padStart(2, "0")}`;
         return days.includes(day)
-          ? <button key={day} type="button" className="min-h-11 rounded-md bg-brand-soft font-bold text-brand aria-pressed:bg-brand aria-pressed:text-white"
+          ? <button key={day} type="button" className="flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-md bg-brand-soft py-0.5 font-bold text-brand aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-brand"
               aria-label={dayLabel.format(new Date(day))} aria-pressed={selectedDay === day}
-              onClick={() => onSelect(selectedDay === day ? null : day)}>{number}</button>
-          : <span key={day} className="grid min-h-11 place-items-center text-slate-600">{number}</span>;
+              onClick={() => onSelect(selectedDay === day ? null : day)}>
+                <span>{number}</span>
+                <Image src="/icons/snow-viking-192-v2.png" alt="" width={28} height={28} unoptimized className="size-7 max-w-full rounded-md object-contain" />
+              </button>
+          : <span key={day} className="grid min-h-14 place-items-center text-slate-600">{number}</span>;
       })}
     </div>
     {selectedDay && <button type="button" className="ui-secondary" onClick={() => onSelect(null)}>{t("日付の絞り込みを解除")}</button>}
