@@ -3,6 +3,7 @@ import { Suspense, useEffect, useState } from "react";
 import { AuthProvider } from "../../components/auth-provider";
 import { AppFooter } from "../../components/app-footer";
 import { AccountDeletionForm } from "../../components/account-deletion-form";
+import { requestCaptchaToken } from "./captcha";
 import Home from "../../app/(app)/page";
 import Resort from "../../app/(app)/resort/[name]/page";
 import Post from "../../app/(app)/post/page";
@@ -31,7 +32,7 @@ function App() {
   else if (path === "/privacy") screen = <Privacy />;
   else if (path === "/contact") screen = <Contact />;
   else if (path === "/access") screen = <Access />;
-  else if (path === "/account/delete") screen = <AccountDeletionForm available={Boolean(supabase)} />;
+  else if (path === "/account/delete") screen = <AccountDeletionForm available={Boolean(supabase)} requestCaptcha={requestCaptchaToken} />;
   else if (path === "/login") screen = <NativeAuthForm mode="login" />;
   else if (path === "/signup") screen = <NativeAuthForm mode="signup" />;
   else if (path === "/forgot-password") screen = <NativeAuthForm mode="forgot" />;

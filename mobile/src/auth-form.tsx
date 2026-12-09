@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { navigate } from "./next/navigation";
 import { supabase } from "./supabase";
+import { requestCaptchaToken } from "./captcha";
 import { safeNext } from "../../lib/auth-policy";
 export const recoveryState = { allowed: false };
 export const callbackUrl = "jp.snowviking.app://auth/callback";
@@ -16,16 +17,17 @@ export function NativeAuthForm({ mode }: { mode: "login" | "signup" | "forgot" |
     if(mode==="signup"&&!agreed){setMessage("利用規約とプライバシーポリシーをご確認ください。");return;}
     setBusy(true); setMessage("");
     try {
+      const captchaToken = mode === "reset" ? undefined : await requestCaptchaToken();
       if (mode === "login") {
-        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password }); if (error) throw error;
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password, options: { captchaToken } }); if (error) throw error;
         navigate(safeNext(new URLSearchParams(location.search).get("next")), true);
       } else if (mode === "signup") {
-        const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: callbackUrl } });
+        const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: callbackUrl, captchaToken } });
         if (error) throw error;
         if (data.session) { await supabase.auth.signOut({ scope: "local" }); throw new Error("Email confirmation required"); }
         setMessage("登録可能な場合、確認メールを送信しました。この端末でリンクを開いてください。");
       } else if (mode === "forgot") {
-        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: callbackUrl }); if (error) throw error;
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: callbackUrl, captchaToken }); if (error) throw error;
         setMessage("登録済みの場合、再設定メールを送信しました。この端末でリンクを開いてください。");
       } else {
         if (!recoveryState.allowed) throw new Error("Recovery confirmation required");
