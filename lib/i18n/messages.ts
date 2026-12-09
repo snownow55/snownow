@@ -240,6 +240,7 @@ const english = {
   "処理中…": "Working…",
   "再設定メールを送信": "Send reset email",
   "パスワードを変更": "Change password",
+  "メール確認が済んでいる場合は、登録したメールアドレスとパスワードでログインしてください。確認が済んでいない場合は、新規登録画面から確認メールを再送してください。": "If your email is already confirmed, sign in with your registered email address and password. If you still need to confirm it, resend the email from the sign-up page.",
   "確認メールを再送": "Resend confirmation email",
   "パスワードを忘れた方": "Forgot your password?",
   "ログアウトに失敗しました。もう一度お試しください。": "Couldn’t sign out. Please try again.",

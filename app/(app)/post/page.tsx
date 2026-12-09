@@ -25,6 +25,7 @@ function PostForm() {
   const [captchaAttempt, setCaptchaAttempt] = useState(0);
   const [postedAsGuest, setPostedAsGuest] = useState<string>();
   const guest = !user || user.is_anonymous;
+  const guestUnavailable = !user && !captchaSiteKey;
   const canStartGuest = !user && !!captchaSiteKey && !!captchaToken && !!supabase;
   const searchParams = useSearchParams();
   const master = useResortMaster();
@@ -321,17 +322,23 @@ function PostForm() {
               {t(submitError)}
             </p>
           )}
-          {guest && <p className="text-sm">{t("「匿名ユーザー」として投稿されます。")}</p>}
-          {!user && (captchaSiteKey
-            ? <AuthCaptcha key={captchaAttempt} onToken={setCaptchaToken} />
-            : <p role="status" className="text-sm">{t("現在、匿名投稿を利用できません。")}</p>)}
-          <button
+          {guest && !guestUnavailable && <p className="text-sm">{t("「匿名ユーザー」として投稿されます。")}</p>}
+          {!user && captchaSiteKey && <AuthCaptcha key={captchaAttempt} onToken={setCaptchaToken} />}
+          {guestUnavailable ? (
+            <div className="mt-4 space-y-3">
+              <p role="status" className="text-sm">{t("現在、匿名投稿を利用できません。")}</p>
+              <div className="flex flex-wrap gap-2">
+                <Link className="ui-primary" href={"/login?next=" + encodeURIComponent(loginNext)}>{t("ログイン")}</Link>
+                <Link className="ui-secondary" href={"/signup?next=" + encodeURIComponent(loginNext)}>{t("新規登録")}</Link>
+              </div>
+            </div>
+          ) : <button
             disabled={!(limitReady || canStartGuest) || remaining > 0 || submitting || selectionPending || master.loading || !!master.error || !selectedResort || !!selectionError}
             onClick={handleSubmit}
             className="ui-primary w-full"
           >
             {submitting ? t("投稿中…") : t("投稿する")}
-          </button>
+          </button>}
         </div>
 
         <p className="mt-6 text-center text-xs text-slate-600">{t("ユーザーの現地投稿として共有されます。")}</p>

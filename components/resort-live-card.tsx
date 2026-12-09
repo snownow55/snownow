@@ -45,8 +45,8 @@ export function ResortLiveCard({ resort, summary, postsLoading = false, postsErr
         ))}
       </dl>
       {latestPost?.updated_at && <p className="mt-2 text-xs text-slate-500">{t("編集済み")}</p>}
-      {latestPost && <ResortMemo key={latestPost.id} area={latestPost.area} comment={latestPost.comment} />}
-      {reaction && onReaction && <PostLike key={reaction.post_id} reaction={reaction} onSaved={onReaction} />}
+      {latestPost && <ResortMemo key={`memo-${latestPost.id}`} area={latestPost.area} comment={latestPost.comment} />}
+      {reaction && onReaction && <PostLike key={`reaction-${reaction.post_id}`} reaction={reaction} onSaved={onReaction} />}
       <div className="mt-3 grid grid-cols-2 gap-2">
         <Link href={resortDetailUrl(resort.name, returnTo)}
           className="ui-secondary gap-1 text-xs">

@@ -53,6 +53,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
     try {
       const callback = new URL("/auth/callback", window.location.origin);
       if (mode === "signup") {
+        callback.searchParams.set("type", "signup");
         callback.searchParams.set("next", next);
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
@@ -131,6 +132,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
     setMessage("");
     try {
       const callback = new URL("/auth/callback", window.location.origin);
+      callback.searchParams.set("type", "signup");
       callback.searchParams.set("next", next);
       const { error } = await supabase.auth.resend({
         type: "signup",
@@ -165,6 +167,11 @@ export function AuthForm({ mode }: { mode: Mode }) {
         {params.get("error") === "callback" && (
           <p role="alert" className="mb-5 ui-error">
             {t("認証リンクが無効または期限切れです。確認メールは新規登録画面から再送できます。パスワード再設定は下のリンクからやり直してください。")}
+          </p>
+        )}
+        {mode === "login" && params.get("notice") === "signup-sign-in" && (
+          <p role="status" className="mb-5">
+            {t("メール確認が済んでいる場合は、登録したメールアドレスとパスワードでログインしてください。確認が済んでいない場合は、新規登録画面から確認メールを再送してください。")}
           </p>
         )}
         {params.get("notice") === "password-updated" && (

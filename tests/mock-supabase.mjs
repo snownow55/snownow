@@ -165,6 +165,10 @@ http
     }
     if (url.pathname === "/auth/v1/token") {
       if (url.searchParams.get('grant_type') === 'pkce') {
+        if (body.auth_code === 'used-fixture-code') {
+          res.setHeader('X-Supabase-Api-Version', '2024-01-01');
+          return respond({ msg: 'Flow state not found', code: 'flow_state_not_found' }, 404);
+        }
         if (body.auth_code !== 'valid-fixture-code' || typeof body.code_verifier !== 'string' || body.code_verifier.length < 20) return respond({ msg: 'Invalid PKCE' }, 400);
         return respond(session());
       }
