@@ -7,7 +7,9 @@ import HCaptcha
 final class AuthCaptchaPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "AuthCaptchaPlugin"
     let jsName = "AuthCaptcha"
-    let pluginMethods = [CAPPluginMethod(name: "solve", returnType: CAPPluginReturnPromise)]
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "solve", returnType: CAPPluginReturnPromise)
+    ]
 
     private var challenge: HCaptcha?
     private weak var challengeView: WKWebView?
