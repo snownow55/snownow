@@ -8,9 +8,11 @@ import Link from "next/link";
 import { useAuth } from "@/components/auth-provider";
 import { choices } from "@/lib/app-post-validation";
 import { localPostingDeadline, postingStatus, remainingPostTime } from "@/lib/posting-limit";
-import { canPost } from "@/lib/auth-policy";
+import { canSubmitPost } from "@/lib/auth-policy";
 import { useResortMaster } from "@/lib/use-resort-master";
 import { postUrl, regionUrl } from "@/lib/resort-master";
+import { AuthCaptcha, captchaSiteKey } from "@/components/auth-captcha";
+import { supabase } from "@/lib/supabase";
 import { postErrorMessage } from "@/lib/post-error";
 function PostForm() {
   const { t, locale, regionName, resortName } = useLanguage();
@@ -19,6 +21,11 @@ function PostForm() {
   const [submitting, setSubmitting] = useState(false);
   const [selectionPending, startSelectionTransition] = useTransition();
   const [submitError, setSubmitError] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaAttempt, setCaptchaAttempt] = useState(0);
+  const [postedAsGuest, setPostedAsGuest] = useState<string>();
+  const guest = !user || user.is_anonymous;
+  const canStartGuest = !user && !!captchaSiteKey && !!captchaToken && !!supabase;
   const searchParams = useSearchParams();
   const master = useResortMaster();
   const requestedResort = searchParams.get("resort");
@@ -44,13 +51,13 @@ function PostForm() {
 
   const [remaining, setRemaining] = useState(0);
   const [checkedUser, setCheckedUser] = useState<string | null>(null);
-  const limitReady = checkedUser === user?.id && canPost(user);
+  const limitReady = checkedUser === user?.id && canSubmitPost(user);
   const [limitError, setLimitError] = useState("");
   const [limitRefresh, setLimitRefresh] = useState(0);
   const [deadline, setDeadline] = useState(0);
   useEffect(() => {
     let active = true;
-    if (!canPost(user)) return () => { active = false; };
+    if (!canSubmitPost(user)) return () => { active = false; };
     fetch("/api/posts", { cache: "no-store" }).then(async (response) => {
       const status = response.ok ? postingStatus(await response.json()) : null;
       if (!status) throw new Error("Status unavailable");
@@ -64,10 +71,19 @@ function PostForm() {
   }, [deadline]);
 
   async function handleSubmit() {
-    if (!limitReady || remaining > 0 || !canPost(user) || submitting || selectionPending || master.loading || master.error || !selectedResort || selectionError) return;
+    if (!(limitReady || canStartGuest) || remaining > 0 || submitting || selectionPending || master.loading || master.error || !selectedResort || selectionError) return;
     setSubmitting(true);
     setSubmitError("");
     try {
+      if (!user && supabase) {
+        const { data, error } = await supabase.auth.signInAnonymously({ options: { captchaToken } });
+        if (error || !data.user?.is_anonymous) {
+          setSubmitError(error?.status === 429
+            ? "匿名投稿の利用上限に達しました。時間を置いてお試しください。"
+            : "匿名投稿を開始できませんでした。もう一度お試しください。");
+          return;
+        }
+      }
       const response = await fetch("/api/posts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -90,10 +106,12 @@ function PostForm() {
         setSubmitError(postErrorMessage(response.status, payload));
         return;
       }
-      router.push("/resort/" + encodeURIComponent(resort));
+      if (guest) setPostedAsGuest(resort);
+      else router.push("/resort/" + encodeURIComponent(resort));
     } catch {
       setSubmitError("通信に失敗しました。もう一度お試しください。");
     } finally {
+      if (!user) { setCaptchaToken(""); setCaptchaAttempt((value) => value + 1); }
       setSubmitting(false);
     }
   }
@@ -104,7 +122,7 @@ function PostForm() {
         {t("ログイン状態を確認しています…")}
       </p>
     );
-  if (!canPost(user))
+  if (user && !canSubmitPost(user))
     return (
       <PageShell className="px-5 py-8">
         <div className="mx-auto max-w-md">
@@ -130,6 +148,17 @@ function PostForm() {
         </div>
       </PageShell>
     );
+
+  if (postedAsGuest) return <PageShell className="px-5 py-8">
+    <section className="ui-card mx-auto max-w-md space-y-4 p-5">
+      <h1 className="text-2xl font-bold">{t("匿名で投稿しました。")}</h1>
+      <p>{t("無料会員になると、滑走カレンダーやお気に入りを使えます。")}</p>
+      <div className="flex flex-wrap gap-2">
+        <Link className="ui-primary" href="/signup?next=%2Fme">{t("無料でアカウント登録")}</Link>
+        <Link className="ui-secondary" href={"/resort/" + encodeURIComponent(postedAsGuest)}>{t("投稿先のスキー場を見る")}</Link>
+      </div>
+    </section>
+  </PageShell>;
 
   return (
     <PageShell>
@@ -285,15 +314,19 @@ function PostForm() {
             />
           </div>
 
-          <p role="status" className="my-3 text-sm">{remaining > 0 ? t("次の投稿まであと{remaining}", { remaining: remainingPostTime(remaining, locale) }) : limitReady ? t("投稿は全スキー場合わせて1時間に1回までです。") : t("投稿可能時刻を確認しています…")}</p>
+          <p role="status" className="my-3 text-sm">{remaining > 0 ? t("次の投稿まであと{remaining}", { remaining: remainingPostTime(remaining, locale) }) : limitReady || !user ? t("投稿は全スキー場合わせて1時間に1回までです。") : t("投稿可能時刻を確認しています…")}</p>
           {limitError && <p role="alert" className="ui-error">{t(limitError)}<button type="button" className="ui-secondary ml-2" onClick={() => { setCheckedUser(null); setLimitRefresh((n) => n + 1); }}>{t("再確認")}</button></p>}
           {submitError && (
             <p role="alert" className="ui-error">
               {t(submitError)}
             </p>
           )}
+          {guest && <p className="text-sm">{t("「匿名ユーザー」として投稿されます。")}</p>}
+          {!user && (captchaSiteKey
+            ? <AuthCaptcha key={captchaAttempt} onToken={setCaptchaToken} />
+            : <p role="status" className="text-sm">{t("現在、匿名投稿を利用できません。")}</p>)}
           <button
-            disabled={!limitReady || remaining > 0 || submitting || selectionPending || master.loading || !!master.error || !selectedResort || !!selectionError}
+            disabled={!(limitReady || canStartGuest) || remaining > 0 || submitting || selectionPending || master.loading || !!master.error || !selectedResort || !!selectionError}
             onClick={handleSubmit}
             className="ui-primary w-full"
           >

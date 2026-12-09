@@ -6,9 +6,10 @@ import type { User } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-const AuthContext = createContext<{ user: User | null; loading: boolean }>({
+const AuthContext = createContext<{ user: User | null; loading: boolean; logout: () => Promise<boolean> }>({
   user: null,
   loading: true,
+  logout: async () => false,
 });
 export const useAuth = () => useContext(AuthContext);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -16,7 +17,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(!!supabase);
-  const [error, setError] = useState("");
   useEffect(() => {
     if (!supabase) return;
     let active = true;
@@ -48,18 +48,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
   async function logout() {
-    if (!supabase) return;
+    if (!supabase) return false;
     const { error } = await supabase.auth.signOut();
-    if (error) setError("ログアウトに失敗しました。もう一度お試しください。");
-    else {
-      setUser(null);
-      setError("");
-      router.replace("/");
-      router.refresh();
-    }
+    if (error) return false;
+    setUser(null);
+    router.replace("/");
+    router.refresh();
+    return true;
   }
   return (
-    <AuthContext.Provider value={{ user, loading }}>
+    <AuthContext.Provider value={{ user, loading, logout }}>
       <nav
         aria-label={t("アカウント")}
         className="border-b border-brand/15 bg-white px-4 py-2 text-sm text-ink"
@@ -71,16 +69,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           <LanguageSelect />
           {loading ? (
             <span role="status">{t("確認中…")}</span>
-          ) : user ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="max-w-48 truncate">
-                {user.email_confirmed_at ? t("ログイン中") : t("メール確認待ち")}：
-                {user.email}
-              </span>
-              <button onClick={logout} className="min-h-11 text-brand">
-                {t("ログアウト")}
-              </button>
-            </div>
+          ) : user && !user.is_anonymous ? (
+            <Link href="/me" className="hidden min-h-11 items-center underline sm:inline-flex">{t("マイページ")}</Link>
           ) : (
             <div className="flex gap-4">
               <Link className="py-3" href="/login">
@@ -92,7 +82,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             </div>
           )}
         </div>
-        {error && <p role="alert">{t(error)}</p>}
       </nav>
       {!supabase && (
         <p

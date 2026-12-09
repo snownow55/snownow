@@ -25,3 +25,7 @@ export function canPost(
 ): boolean {
   return !!user?.email_confirmed_at && !user.is_anonymous;
 }
+
+export function canSubmitPost(user: Parameters<typeof canPost>[0]): boolean {
+  return user?.is_anonymous === true || canPost(user);
+}

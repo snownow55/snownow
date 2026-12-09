@@ -6,7 +6,8 @@ import { supabase } from "./supabase";
 import { loadRegionPreferences, REGION_PREFERENCES_ERROR } from "./region-preferences";
 
 export function useRegionPreferences() {
-  const { user, loading: authLoading } = useAuth();
+  const { user: actor, loading: authLoading } = useAuth();
+  const user = actor?.is_anonymous ? null : actor;
   const userId = user?.id;
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<{ userId: string; revision: number; codes: string[]; error: string } | null>(null);

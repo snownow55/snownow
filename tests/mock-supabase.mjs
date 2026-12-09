@@ -22,6 +22,7 @@ const initialPosts = ["オーンズ", "キロロ"].map((resort, index) => ({
 }));
 let resorts = structuredClone(initialResorts);
 let posts = structuredClone(initialPosts);
+let guestPosts = new Set();
 let failedTables = new Set();
 let postReadNow = null;
 const uid = "11111111-1111-4111-8111-111111111111";
@@ -97,6 +98,7 @@ http
       if (body.reset) {
         resorts = structuredClone(initialResorts);
         posts = structuredClone(initialPosts);
+        guestPosts = new Set();
         inserts = 0;
         lastSuccess = 0;
         logoutFails = false;
@@ -144,8 +146,13 @@ http
     }
     if (url.pathname === "/rest/v1/regions" && req.method === "GET") return sendRows(regions);
     if (url.pathname === "/rest/v1/resorts" && req.method === "GET") return sendRows(resorts);
-    if (url.pathname === "/auth/v1/signup")
+    if (url.pathname === "/auth/v1/signup") {
+      if (!body.email && !body.password) {
+        if (body.gotrue_meta_security?.captcha_token !== "guest-fixture-token") return respond({ code: "captcha_failed" }, 400);
+        return respond(session("anonymous"));
+      }
       return respond(signupSession ? session() : { ...user, email_confirmed_at: undefined });
+    }
     if (
       url.pathname === "/auth/v1/recover" ||
       url.pathname === "/auth/v1/resend"
@@ -195,7 +202,7 @@ http
     if (url.pathname === "/rest/v1/rpc/posting_status" || url.pathname === "/rest/v1/rpc/submit_snow_post") {
       const jwt = req.headers.authorization?.split(" ")[1];
       const kind = jwt?.split(".").length === 3 ? JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString()).kind : null;
-      if (kind !== "verified") return respond({ code: "42501", message: "Fixture RPC auth rejection" }, 403);
+      if (kind !== "verified" && kind !== "anonymous") return respond({ code: "42501", message: "Fixture RPC auth rejection" }, 403);
       const next = lastSuccess + 3600000;
       const seconds = Math.max(0, Math.ceil((next - Date.now()) / 1000));
       const result = { allowed: seconds === 0, serverTime: new Date().toISOString(), nextAllowedAt: lastSuccess ? new Date(next).toISOString() : null, retryAfterSeconds: seconds };
@@ -204,8 +211,14 @@ http
       if (!payload || Object.hasOwn(payload, "condition") || !resorts.some((r) => r.name === payload.resort && r.is_active)) return respond({ code: "22023", message: "Invalid post" }, 400);
       inserts++;
       lastSuccess = Date.now();
+      if (kind === "anonymous") guestPosts.add(posts.length + 1);
       posts.push({ ...payload, id: posts.length + 1, created_at: new Date(lastSuccess).toISOString() });
       return respond({ allowed: true, serverTime: new Date().toISOString(), nextAllowedAt: new Date(lastSuccess + 3600000).toISOString(), retryAfterSeconds: 3600 });
+    }
+    if (url.pathname === "/rest/v1/rpc/snow_post_follow_details" || url.pathname === "/rest/v1/rpc/snow_follow_status") return respond({ code: "PGRST202" }, 404);
+    if (["/rest/v1/rpc/snow_post_authors", "/rest/v1/rpc/snow_post_author_details"].includes(url.pathname)) {
+      return respond((body.p_ids ?? []).filter((id) => guestPosts.has(id))
+        .map((post_id) => ({ post_id, is_guest: true, profile_id: null, nickname: null })));
     }
     if (url.pathname === "/rest/v1/snow_posts") {
       if (req.method !== "GET") return respond({ code: "42501", message: "Direct write denied" }, 403);
