@@ -345,7 +345,7 @@ def release_checks(endpoint):
                             return
                 pointer((int(w * .51), int(h * .78)), (int(w * .51), int(h * .34)))
                 time.sleep(.4)
-            raise RuntimeError("Expected link was not found in the visible signed-out screen by OCR")
+            raise RuntimeError("Expected link was not found in the visible signed-out screen")
 
         live_post = os.getenv("RELEASE_IOS_VISUAL_LIVE_POST") == "true"
         if live_post:
@@ -371,8 +371,25 @@ def release_checks(endpoint):
             print("Screenshot-derived resort link coordinate tapped")
             wait_for(lambda ui: "最新投稿" in ui and "札幌国際" in ui, "Visual tap did not reach resort detail")
             print("PASS: resort detail reached with a screenshot-derived touch coordinate")
-            tap_visible_text(r"このスキー場の情報を投稿|情報を投稿", accent_button=True)
-            print("Tapped the full-width accent button on the signed-out resort detail")
+            locator = "//*[contains(@name,'このスキー場の情報を投稿') or contains(@label,'このスキー場の情報を投稿')]"
+            try:
+                cta = element(endpoint, locator)
+                request(endpoint + "/execute/sync", "POST", {
+                    "script": "mobile: scroll",
+                    "args": [{"elementId": cta.rsplit("/", 1)[1], "toVisible": True}],
+                })
+                rect = request(cta + "/rect")["value"]
+                screen = request(endpoint + "/window/rect")["value"]
+                x, y = int(rect["x"] + rect["width"] / 2), int(rect["y"] + rect["height"] / 2)
+                if not (8 < x < screen["width"] - 8 and 75 < y < screen["height"] - 45):
+                    raise RuntimeError("Posting CTA remained outside the viewport")
+                pointer((x, y))
+                print("Tapped the posting CTA coordinate after native scroll-to-visible")
+            except (urllib.error.HTTPError, RuntimeError, KeyError):
+                html = source()
+                print("Posting link label in accessibility: " + str("このスキー場の情報を投稿" in html))
+                tap_visible_text(r"このスキー場の情報を投稿|情報を投稿", accent_button=True)
+                print("Tapped the full-width accent button on the signed-out resort detail")
         wait_for(lambda ui: "投稿にはログインが必要です" in ui, "Visual tap did not reach the posting gate")
         print("PASS: resort post link reached the signed-out posting gate")
         tap_visible_text(r"^ログイン$", tries=3, accent_button=True)
