@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import struct
 import tempfile
 import sys
 import time
@@ -256,8 +257,9 @@ def release_checks(endpoint):
         else:
             print(f"PASS: {label}")
 
-    def login():
-        tap(named("ログイン"))
+    def login(open_form=True):
+        if open_form:
+            tap(named("ログイン"))
         enter("//XCUIElementTypeTextField", email)
         enter("//XCUIElementTypeSecureTextField", password)
         tap("//XCUIElementTypeButton[@name='ログイン' or @label='ログイン']")
@@ -274,6 +276,72 @@ def release_checks(endpoint):
         wait_for(lambda ui: "ログアウト" in ui and "ログイン中" in ui, "Restored session not observed")
 
     email, password = os.getenv("IOS_TEST_EMAIL"), os.getenv("IOS_TEST_PASSWORD")
+    if os.getenv("RELEASE_IOS_VISUAL") == "true":
+        if not email or not password:
+            raise RuntimeError("Missing dedicated test account for the final form check")
+
+        def pointer(start, end=None):
+            commands = [{"type": "pointerMove", "duration": 0, "x": start[0], "y": start[1]},
+                        {"type": "pointerDown", "button": 0}]
+            if end:
+                commands.append({"type": "pointerMove", "duration": 400, "x": end[0], "y": end[1]})
+            commands.append({"type": "pointerUp", "button": 0})
+            request(endpoint + "/actions", "POST",
+                    {"actions": [{"type": "pointer", "id": "touch", "parameters": {"pointerType": "touch"},
+                                  "actions": commands}]})
+
+        def tap_visible_text(pattern, tries=6):
+            window = request(endpoint + "/window/rect")["value"]
+            w, h = window["width"], window["height"]
+            for _ in range(tries):
+                tree = source()
+                if ("ログアウト" in tree or "ログイン中" in tree or "XCUIElementTypeSecureTextField" in tree
+                        or re.search(r"[\w.+-]+@[\w-]+\.[A-Za-z]{2,}", tree)):
+                    raise RuntimeError("Screen capture refused outside the signed-out navigation")
+                raw = base64.b64decode(request(endpoint + "/screenshot")["value"])
+                if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+                    raise RuntimeError("BrowserStack screenshot format not supported")
+                pixels_w, pixels_h = struct.unpack(">II", raw[16:24])
+                result = subprocess.run(["tesseract", "stdin", "stdout", "-l", "jpn+eng", "--psm", "11", "tsv"],
+                                        input=raw, capture_output=True, timeout=10, check=True)
+                lines = {}
+                for row in result.stdout.decode(errors="replace").splitlines()[1:]:
+                    cells = row.split("\t", 11)
+                    if len(cells) == 12 and cells[0] == "5" and cells[11].strip():
+                        lines.setdefault(tuple(cells[1:5]), []).append(cells)
+                for line in sorted(lines.values(), key=lambda rows: int(rows[0][7]), reverse=True):
+                    if re.search(pattern, "".join(word[11].strip() for word in line)):
+                        left, top, width, height = map(int, line[len(line) // 2][6:10])
+                        x = int((left + width / 2) * w / pixels_w)
+                        y = int((top + height / 2) * h / pixels_h)
+                        if 8 < x < w - 8 and 45 < y < h - 34:
+                            pointer((x, y))
+                            return
+                pointer((int(w * .51), int(h * .78)), (int(w * .51), int(h * .34)))
+                time.sleep(.4)
+            raise RuntimeError("Expected link was not found in the visible signed-out screen by OCR")
+
+        field = "//*[@type='XCUIElementTypeSearchField' or @placeholderValue='スキー場名・読み仮名']"
+        tap(field)
+        enter(field, "札幌国際")
+        wait_for(lambda ui: 'value="札幌国際"' in ui and "検索をクリア" in ui, "Search not applied")
+        try:
+            request(endpoint + "/execute/sync", "POST", {"script": "mobile: hideKeyboard", "args": [{}]})
+        except urllib.error.HTTPError:
+            pointer((190, 115))
+        tap_visible_text(r"コンディションを見る|詳細を見る")
+        wait_for(lambda ui: "最新投稿" in ui and "札幌国際" in ui, "Visual tap did not reach resort detail")
+        print("PASS: resort detail reached with a screenshot-derived touch coordinate")
+        tap_visible_text(r"このスキー場の情報を投稿|情報を投稿")
+        wait_for(lambda ui: "投稿にはログインが必要です" in ui, "Visual tap did not reach the posting gate")
+        print("PASS: resort post link reached the signed-out posting gate")
+        tap_visible_text(r"^ログイン$", tries=2)
+        wait_for(lambda ui: "XCUIElementTypeSecureTextField" in ui, "Posting login form was not shown")
+        login(open_form=False)
+        wait_for(lambda ui: "現地コメント" in ui and "雪質" in ui, "Posting form did not render after login")
+        print("PASS: signed-in posting form rendered on device; no report submitted")
+        return
+
     signed_in = False
     if guest:
         pass
