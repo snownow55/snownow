@@ -352,6 +352,8 @@ def release_checks(endpoint):
             tap_visible_text(r"ゲレンデの今", tries=3)
             wait_for(lambda ui: "ユーザー現地投稿（無料公開）" in ui or "最新投稿順" in ui,
                      "Live resort list was not shown")
+        wait_for(lambda ui: "札幌国際" in ui and "スキー場名・読み仮名" in ui,
+                 "Resort data or the Japanese search field did not load", 20)
         field = "//*[@type='XCUIElementTypeSearchField' or @placeholderValue='スキー場名・読み仮名']"
         try:
             tap(field)
