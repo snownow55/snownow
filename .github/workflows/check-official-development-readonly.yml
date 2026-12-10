@@ -15,6 +15,10 @@ on:
         description: Operator-confirmed free minutes on a plan with no paid subscription (0 if unconfirmed)
         type: number
         default: 0
+      inspect_device_session:
+        description: Read the recorded device result without starting a device
+        type: boolean
+        default: false
       run_device:
         description: Run the device smoke after quota and build checks
         type: boolean
@@ -43,5 +47,6 @@ jobs:
           EXPECTED_IOS_APP_URL: ${{ inputs.app_url }}
           REPORTED_BUILD_6: ${{ inputs.reported_build_6 }}
           CONFIRMED_FREE_MINUTES: ${{ inputs.confirmed_free_minutes }}
+          INSPECT_IOS_SESSION: ${{ inputs.inspect_device_session }}
           RUN_IOS_DEVICE: ${{ inputs.run_device }}
         run: python3 mobile/scripts/browserstack-ios-check.py

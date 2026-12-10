@@ -13,7 +13,7 @@ API = "https://api-cloud.browserstack.com/app-automate"
 HUB = "https://hub-cloud.browserstack.com/wd/hub"
 
 
-def request(url, method="GET", data=None, timeout=20):
+def request(url, method="GET", data=None, timeout=20, as_text=False):
     auth = base64.b64encode(
         f'{os.environ["BROWSERSTACK_USERNAME"]}:{os.environ["BROWSERSTACK_ACCESS_KEY"]}'.encode()
     ).decode()
@@ -21,6 +21,8 @@ def request(url, method="GET", data=None, timeout=20):
     body = json.dumps(data).encode() if data is not None else None
     req = urllib.request.Request(url, data=body, method=method, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as response:
+        if as_text:
+            return response.read(2_000_000).decode(errors="replace")
         payload = response.read()
         return json.loads(payload) if payload else {}
 
@@ -170,6 +172,51 @@ def smoke(app):
                 print(f"BrowserStack-reported session status: {status}")
 
 
+def inspect_session(app_url):
+    build_rows = request(API + "/builds.json?limit=10")
+    builds = [
+        row["automation_build"] for row in build_rows
+        if row.get("automation_build", {}).get("name") == "iOS 1.0.2 build 6"
+    ]
+    if not builds:
+        raise RuntimeError("No matching BrowserStack build record found")
+    build_id = builds[0]["hashed_id"]
+    if not re.fullmatch(r"[0-9A-Za-z-]+", build_id):
+        raise RuntimeError("Invalid build identifier")
+    rows = request(f"{API}/builds/{build_id}/sessions.json?limit=10")
+    sessions = [
+        row["automation_session"] for row in rows
+        if row.get("automation_session", {}).get("app_details", {}).get("app_url") == app_url
+    ]
+    print(f"Matching sessions in BrowserStack build: {len(sessions)}")
+    if len(sessions) != 1:
+        raise RuntimeError("Expected exactly one session for the app and build label")
+    session_id = sessions[0]["hashed_id"]
+    if not re.fullmatch(r"[0-9A-Za-z-]+", session_id):
+        raise RuntimeError("Invalid session identifier")
+    record = request(f"{API}/sessions/{session_id}.json")["automation_session"]
+    if record.get("app_details", {}).get("app_url") != app_url:
+        raise RuntimeError("Recorded session app URL differs from input")
+    status = record.get("status")
+    if status in ("running", "done", "timeout", "failed", "passed"):
+        print(f"Recorded BrowserStack session status: {status}")
+    duration = str(record.get("duration", ""))
+    if duration.isdecimal():
+        print(f"Recorded BrowserStack duration seconds: {duration}")
+    print(f"Client-requested termination recorded: {record.get('reason') == 'CLIENT_STOPPED_SESSION'}")
+    try:
+        trace = request(f"{API}/builds/{build_id}/sessions/{session_id}/appiumlogs", as_text=True)
+    except urllib.error.URLError:
+        print("Recorded Appium log not available")
+    else:
+        print("Recorded Appium log available")
+        print(f"Appium recorded a source request: {bool(re.search(r'/(?:source)\b', trace))}")
+        print(f"Appium log contains hCaptcha domain: {bool(re.search(r'[a-z.]*hcaptcha\.com', trace, re.I))}")
+        print(f"Appium log contains the app authentication error: {'認証できませんでした' in trace}")
+    if status not in ("done", "timeout", "failed", "passed"):
+        raise RuntimeError("Terminal session status not confirmed")
+
+
 def deadline_reached(*_):
     raise RuntimeError("Device test reached its 130-second deadline")
 
@@ -183,6 +230,11 @@ def main():
     app_url = os.getenv("EXPECTED_IOS_APP_URL", "")
     if not re.fullmatch(r"bs://[0-9a-fA-F]{40}", app_url):
         raise RuntimeError("A valid exact App Automate URL is required")
+    if os.getenv("INSPECT_IOS_SESSION") == "true":
+        if os.getenv("RUN_IOS_DEVICE") == "true":
+            raise RuntimeError("Session inspection and device execution are mutually exclusive")
+        inspect_session(app_url)
+        return
     plan = read("App Automate plan", "/plan.json")
     individual = read_inventory("App Automate individual inventory", "/recent_apps?limit=30")
     group = read_inventory("App Automate group inventory", "/recent_group_apps?limit=30")
