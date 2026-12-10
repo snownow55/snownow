@@ -1,0 +1,32 @@
+# Isolated test branch using the existing development-only dispatch ID.
+name: BrowserStack iOS build 6 (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      run_device:
+        description: Run the device smoke after quota and build checks
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browserstack-ios-free-smoke
+  cancel-in-progress: false
+
+jobs:
+  browserstack:
+    if: github.repository == 'snownow55/snownow' && github.ref == 'refs/heads/test/browserstack-ios'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check plan and find the uploaded iOS build
+        env:
+          BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+          RUN_IOS_DEVICE: ${{ inputs.run_device }}
+        run: python3 mobile/scripts/browserstack-ios-check.py
