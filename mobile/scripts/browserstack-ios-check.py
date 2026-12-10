@@ -59,18 +59,24 @@ def read_inventory(label, path):
     return None
 
 
-def inventory(apps):
+def inventory(apps, app_url):
     matches = []
     for app in apps:
+        if app.get("app_url") != app_url:
+            continue
+        print("Exact App URL found in App Automate inventory")
         filename = str(app.get("app_name", ""))
         if not filename.lower().endswith(".ipa"):
             continue
         version = app.get("app_version")
         # Only explicit build metadata is accepted. The App Automate list
         # contract documents app_version, but does not guarantee a build field.
-        build = app.get("app_build_number")
+        builds = [str(app[key]) for key in ("app_build_number", "build_number", "app_build") if app.get(key) is not None]
+        build = builds[0] if builds else None
         version_ok = version == "1.0.2"
-        build_ok = str(build) == "6"
+        build_ok = bool(builds) and all(value == "6" for value in builds)
+        print(f"Version field: {version if re.fullmatch(r'[0-9.]+', str(version)) else 'unreported'}")
+        print(f"Build field: {build if re.fullmatch(r'[0-9]+', str(build)) else 'unreported'}")
         print(f"IPA record: version_1_0_2={version_ok}; build_6={build_ok}; build_metadata_present={build is not None}")
         if version_ok and build_ok and re.fullmatch(r"bs://[0-9a-fA-F]+", str(app.get("app_url", ""))):
             matches.append(app["app_url"])
@@ -149,6 +155,9 @@ def main():
     if not all(os.getenv(key) for key in ("BROWSERSTACK_USERNAME", "BROWSERSTACK_ACCESS_KEY")):
         raise RuntimeError("BrowserStack credentials unavailable")
 
+    app_url = os.getenv("EXPECTED_IOS_APP_URL", "")
+    if not re.fullmatch(r"bs://[0-9a-fA-F]{40}", app_url):
+        raise RuntimeError("A valid exact App Automate URL is required")
     plan = read("App Automate plan", "/plan.json")
     individual = read_inventory("App Automate individual inventory", "/recent_apps?limit=30")
     group = read_inventory("App Automate group inventory", "/recent_group_apps?limit=30")
@@ -159,10 +168,12 @@ def main():
     plan = plan if isinstance(plan, dict) else {}
     plan_name = plan.get("automate_plan", "")
     print(f"Plan name present: {bool(plan_name)}; trial balance field present: {'trial_minutes_remaining' in plan}")
+    for label, key in (("free minutes", "trial_minutes_remaining"), ("overage", "paid_overage_enabled")):
+        print(f"Plan {label} evidence field present: {key in plan}")
     is_trial = isinstance(plan_name, str) and bool(re.search(r"\b(trial|free)\b", plan_name, re.I))
     print(f"App Automate plan API reachable; free_or_trial_label={is_trial}")
     inventory_ready = isinstance(apps, list)
-    matches = inventory(apps) if inventory_ready else []
+    matches = inventory(apps, app_url) if inventory_ready else []
     print(f"IPA inventory readable: {inventory_ready}; records: {len(apps) if inventory_ready else 0}; verified version/build matches: {len(matches)}")
     # App Automate's documented plan endpoint reports concurrency, not minutes,
     # so an unknown plan balance must not permit a device session.
