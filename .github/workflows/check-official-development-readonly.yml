@@ -27,6 +27,10 @@ on:
         description: Check remaining public detail and posting navigation only
         type: boolean
         default: false
+      webview:
+        description: Use the installed app WebView DOM instead of native navigation taps
+        type: boolean
+        default: false
       form_only:
         description: Reuse a confirmed login to check detail and posting form
         type: boolean
@@ -73,6 +77,7 @@ jobs:
           INSPECT_IOS_SESSION: ${{ inputs.inspect_device_session }}
           RUN_IOS_DEVICE: ${{ inputs.run_device }}
           RELEASE_IOS_SMOKE: ${{ inputs.release_smoke }}
+          RELEASE_IOS_WEBVIEW: ${{ inputs.webview }}
           RELEASE_IOS_FORM_ONLY: ${{ inputs.form_only }}
           RELEASE_IOS_NAVIGATION_ONLY: ${{ inputs.navigation_only }}
           IOS_TEST_EMAIL: ${{ !inputs.navigation_only && (secrets.IOS_TEST_EMAIL || secrets.PROD_TEST_EMAIL) || '' }}

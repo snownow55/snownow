@@ -138,6 +138,72 @@ class DeviceDeadline(BaseException):
     pass
 
 
+def webview_navigation(endpoint):
+    context_endpoint = endpoint + "/context"
+    webview = None
+    for _ in range(4):
+        contexts = request(endpoint + "/contexts", timeout=10)["value"]
+        webview = next((name for name in contexts if isinstance(name, str) and name.startswith("WEBVIEW")), None)
+        if webview:
+            break
+        time.sleep(1)
+    print(f"iOS WebView context available: {bool(webview)}")
+    if not webview:
+        raise RuntimeError("Appium did not expose an inspectable WebView in this IPA")
+    request(context_endpoint, "POST", {"name": webview}, timeout=15)
+
+    def execute(script, args=None):
+        return request(endpoint + "/execute/sync", "POST", {"script": script, "args": args or []}, timeout=12)["value"]
+
+    def click_link(path, label):
+        clicked = execute("""
+          const [path, label] = arguments;
+          if (location.hostname !== 'localhost') return false;
+          const matching = [...document.querySelectorAll('a[href]')].filter(a =>
+            a.pathname.startsWith(path) && a.textContent.includes(label));
+          if (matching.length !== 1) return false;
+          matching[0].click();
+          return true;
+        """, [path, label])
+        if not clicked:
+            raise RuntimeError("Expected app WebView link was not uniquely present")
+
+    def wait_for_dom(path, selectors):
+        for _ in range(8):
+            if execute("""
+              const [path, selectors] = arguments;
+              return location.hostname === 'localhost' && location.pathname.startsWith(path) &&
+                selectors.every(selector => !!document.querySelector(selector));
+            """, [path, selectors]):
+                return
+            time.sleep(.5)
+        raise RuntimeError("Expected destination DOM was not observed in the app WebView")
+
+    try:
+        if not execute("return location.hostname === 'localhost' && !!document.querySelector('#resort-search');"):
+            raise RuntimeError("Appium WebView did not match the local resort list")
+        if not execute("""
+          const input = document.querySelector('#resort-search');
+          input.value = '札幌国際';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          return true;
+        """):
+            raise RuntimeError("Could not set the WebView resort search")
+        wait_for_dom("/", ['a[href^="/resort/"]'])
+        for _ in range(8):
+            if execute("return document.querySelectorAll('a[href^=\"/resort/\"]').length === 1;"):
+                break
+            time.sleep(.5)
+        click_link("/resort/", "コンディションを見る")
+        wait_for_dom("/resort/", ["h1", 'a[href^="/post"]'])
+        print("PASS: resort detail reached through the installed app WebView")
+        click_link("/post", "このスキー場の情報を投稿")
+        wait_for_dom("/post", ["textarea", "select"])
+        print("PASS: signed-in posting form rendered in the installed app WebView; no report submitted")
+    finally:
+        request(context_endpoint, "POST", {"name": "NATIVE_APP"}, timeout=10)
+
+
 def release_checks(endpoint):
     def source():
         return request(endpoint + "/source")["value"]
@@ -221,6 +287,12 @@ def release_checks(endpoint):
             verify("session retained on app relaunch", restart)
     else:
         print("SKIP: existing account login, logout, re-login and restart persistence (test account secrets unavailable)")
+
+    if os.getenv("RELEASE_IOS_WEBVIEW") == "true":
+        if not signed_in:
+            raise RuntimeError("Signed-in setup failed before the WebView check")
+        webview_navigation(endpoint)
+        return
 
     resort = "札幌国際"
     if os.getenv("RELEASE_IOS_NAVIGATION_ONLY") != "true":
