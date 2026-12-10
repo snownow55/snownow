@@ -281,24 +281,29 @@ def release_checks(endpoint):
             raise RuntimeError("Missing dedicated test account for the final form check")
 
         def pointer(start, end=None):
-            commands = [{"type": "pointerMove", "duration": 0, "x": start[0], "y": start[1]},
-                        {"type": "pointerDown", "button": 0}]
-            if end:
-                commands.append({"type": "pointerMove", "duration": 400, "x": end[0], "y": end[1]})
-            commands.append({"type": "pointerUp", "button": 0})
-            request(endpoint + "/actions", "POST",
-                    {"actions": [{"type": "pointer", "id": "touch", "parameters": {"pointerType": "touch"},
-                                  "actions": commands}]})
+            command = "tap" if end is None else "dragFromToForDuration"
+            args = {"x": start[0], "y": start[1]} if end is None else {
+                "duration": .4, "fromX": start[0], "fromY": start[1], "toX": end[0], "toY": end[1]}
+            try:
+                request(endpoint + "/execute/sync", "POST", {"script": "mobile: " + command, "args": [args]})
+            except urllib.error.HTTPError as error:
+                raise RuntimeError(f"Native {command} command failed (HTTP {error.code})") from None
 
         def tap_visible_text(pattern, tries=6):
-            window = request(endpoint + "/window/rect")["value"]
+            try:
+                window = request(endpoint + "/window/rect")["value"]
+            except urllib.error.HTTPError as error:
+                raise RuntimeError(f"Could not read the device viewport (HTTP {error.code})") from None
             w, h = window["width"], window["height"]
             for _ in range(tries):
                 tree = source()
                 if ("ログアウト" in tree or "ログイン中" in tree or "XCUIElementTypeSecureTextField" in tree
                         or re.search(r"[\w.+-]+@[\w-]+\.[A-Za-z]{2,}", tree)):
                     raise RuntimeError("Screen capture refused outside the signed-out navigation")
-                raw = base64.b64decode(request(endpoint + "/screenshot")["value"])
+                try:
+                    raw = base64.b64decode(request(endpoint + "/screenshot")["value"])
+                except urllib.error.HTTPError as error:
+                    raise RuntimeError(f"Signed-out screenshot unavailable (HTTP {error.code})") from None
                 if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
                     raise RuntimeError("BrowserStack screenshot format not supported")
                 pixels_w, pixels_h = struct.unpack(">II", raw[16:24])
@@ -322,14 +327,19 @@ def release_checks(endpoint):
             raise RuntimeError("Expected link was not found in the visible signed-out screen by OCR")
 
         field = "//*[@type='XCUIElementTypeSearchField' or @placeholderValue='スキー場名・読み仮名']"
-        tap(field)
-        enter(field, "札幌国際")
+        try:
+            tap(field)
+            enter(field, "札幌国際")
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(f"Search field was not ready (HTTP {error.code})") from None
         wait_for(lambda ui: 'value="札幌国際"' in ui and "検索をクリア" in ui, "Search not applied")
         try:
             request(endpoint + "/execute/sync", "POST", {"script": "mobile: hideKeyboard", "args": [{}]})
         except urllib.error.HTTPError:
             pointer((190, 115))
+        print("Signed-out facility search applied")
         tap_visible_text(r"コンディションを見る|詳細を見る")
+        print("Screenshot-derived resort link coordinate tapped")
         wait_for(lambda ui: "最新投稿" in ui and "札幌国際" in ui, "Visual tap did not reach resort detail")
         print("PASS: resort detail reached with a screenshot-derived touch coordinate")
         tap_visible_text(r"このスキー場の情報を投稿|情報を投稿")
