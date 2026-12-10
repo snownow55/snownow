@@ -53,3 +53,41 @@ workflows:
         auth: integration
         submit_to_testflight: true
         submit_to_app_store: false
+
+  ios-auth-e2e:
+    name: SNOW VIKING iOS (integrated development candidate, manual only)
+    instance_type: mac_mini_m2
+    max_build_duration: 20
+    integrations:
+      app_store_connect: SNOW_VIKING
+    environment:
+      groups:
+        - snowviking-ios-auth-dev
+      vars:
+        VITE_AUTH_E2E_DEV: "true"
+        VITE_SUPABASE_PROJECT_REF: viidjrhaoxcvunbfdbni
+        VITE_SUPABASE_URL: https://viidjrhaoxcvunbfdbni.supabase.co
+        VITE_API_BASE_URL: https://snownow-git-feat-my-page-and-likes-snownow2.vercel.app
+      node: 22
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: jp.snowviking.app
+    scripts:
+      - name: Verify development project and public keys
+        script: node mobile/scripts/check-auth-e2e-env.mjs
+      - name: Install locked dependencies and sync the development bundle
+        script: |
+          npm ci
+          npm ci --prefix mobile
+          npm run ios:prepare --prefix mobile
+      - name: Apply existing signing profiles
+        script: xcode-project use-profiles
+      - name: Build development-only IPA
+        script: xcode-project build-ipa --project "$CM_BUILD_DIR/mobile/ios/App/App.xcodeproj" --scheme App
+      - name: Verify signed IPA targets development Auth
+        script: |
+          set -eu
+          python3 mobile/scripts/check-auth-e2e-ipa.py build/ios/ipa/*.ipa
+    artifacts:
+      - build/ios/ipa/*.ipa

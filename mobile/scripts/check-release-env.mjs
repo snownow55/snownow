@@ -1,3 +1,6 @@
+if ((process.env.CM_BUILD_ID || process.env.CM_BRANCH) && process.env.CM_BRANCH !== "release/ios-1.0.2-integrated") {
+  throw new Error("Select release/ios-1.0.2-integrated for the iOS candidate");
+}
 const expected = "rtgqyctqjfoercdymssd";
 if (process.env.VITE_SUPABASE_PROJECT_REF !== expected || process.env.VITE_SUPABASE_URL !== `https://${expected}.supabase.co` || process.env.VITE_API_BASE_URL !== "https://snowviking.jp") throw new Error("Production origin configuration mismatch");
 const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
