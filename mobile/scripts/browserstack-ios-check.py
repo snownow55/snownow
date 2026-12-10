@@ -84,13 +84,23 @@ def main():
 
     plan = read("App Automate plan", "/plan.json")
     apps = read("App Automate inventory", "/recent_apps?limit=30")
-    if not isinstance(plan, dict) or not isinstance(apps, list):
-        raise RuntimeError("BrowserStack preflight did not complete")
+    print(f"Plan response shape: {type(plan).__name__}; inventory response shape: {type(apps).__name__}")
+    if isinstance(apps, dict):
+        print("Inventory response fields present:", ", ".join(
+            name for name in ("apps", "data", "message", "error", "app_url") if name in apps
+        ))
+        if isinstance(apps.get("apps"), list):
+            apps = apps["apps"]
+        elif isinstance(apps.get("data"), list):
+            apps = apps["data"]
+    plan = plan if isinstance(plan, dict) else {}
     plan_name = plan.get("automate_plan", "")
+    print(f"Plan name present: {bool(plan_name)}; trial balance field present: {'trial_minutes_remaining' in plan}")
     is_trial = isinstance(plan_name, str) and bool(re.search(r"\b(trial|free)\b", plan_name, re.I))
     print(f"App Automate plan API reachable; free_or_trial_label={is_trial}")
-    matches = inventory(apps)
-    print(f"Inventory reachable; verified version/build matches: {len(matches)}")
+    inventory_ready = isinstance(apps, list)
+    matches = inventory(apps) if inventory_ready else []
+    print(f"IPA inventory readable: {inventory_ready}; records: {len(apps) if inventory_ready else 0}; verified version/build matches: {len(matches)}")
     # App Automate's documented plan endpoint reports concurrency, not minutes,
     # so an unknown plan balance must not permit a device session.
     remaining = plan.get("trial_minutes_remaining")
