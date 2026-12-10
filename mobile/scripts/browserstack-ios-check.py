@@ -2,12 +2,16 @@
 import base64
 import json
 import os
+from pathlib import Path
 import re
 import signal
+import subprocess
+import tempfile
 import sys
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 API = "https://api-cloud.browserstack.com/app-automate"
 HUB = "https://hub-cloud.browserstack.com/wd/hub"
@@ -172,6 +176,80 @@ def smoke(app):
                 print(f"BrowserStack-reported session status: {status}")
 
 
+def summarize_recording(record):
+    address = record.get("video_url")
+    if not isinstance(address, str):
+        print("Recorded video URL absent")
+        return
+    location = urlsplit(address)
+    if location.scheme != "https" or location.hostname != "app-automate.browserstack.com" or location.username:
+        print("Recorded video URL unrecognized; did not fetch")
+        return
+    with tempfile.TemporaryDirectory() as temporary:
+        path = Path(temporary)
+        video = path / "recording.mp4"
+        try:
+            with urllib.request.urlopen(address, timeout=30) as response:
+                if urlsplit(response.url).scheme != "https":
+                    raise RuntimeError("Untrusted recording redirect")
+                data = response.read(30 * 1024 * 1024 + 1)
+        except urllib.error.URLError as error:
+            print(f"Recorded video unavailable ({type(error).__name__})")
+            return
+        if len(data) > 30 * 1024 * 1024:
+            print("Recorded video exceeds diagnostic download limit")
+            return
+        video.write_bytes(data)
+        result = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-i", str(video),
+             "-vf", "fps=1,scale=800:-1", "-frames:v", "60", str(path / "%03d.png")],
+            capture_output=True, timeout=45,
+        )
+        if result.returncode:
+            print("Recorded video could not be decoded")
+            return
+        markers = {
+            "app_home": r"SNOWVIKING|ゲレンデの今|朝のコンディション",
+            "login_form": r"メールアドレス|パスワードを忘れ",
+            "dummy_email": r"snow.device.smoke|example.invalid",
+            "processing": r"処理中",
+            "account_error": r"認証できません|認証できま|接続設定をご確認",
+            "visible_challenge": r"hcaptcha|selectall|verifyyouarehuman|画像をすべて|画像を選択|人間であること",
+            "keyboard": r"space|return|スペース|改行",
+        }
+        hits = {name: [] for name in markers}
+        for frame in sorted(path.glob("*.png")):
+            result = subprocess.run(
+                ["tesseract", str(frame), "stdout", "-l", "jpn+eng", "--psm", "11"],
+                capture_output=True, timeout=5,
+            )
+            screen = re.sub(r"\s+", "", result.stdout.decode(errors="replace"))
+            for name, pattern in markers.items():
+                if re.search(pattern, screen, re.I):
+                    hits[name].append(int(frame.stem) - 1)
+        print(f"Recorded video decoded; one frame per second, frames={len(list(path.glob('*.png')))}")
+        for name, seconds in hits.items():
+            print(f"Video OCR {name}: {','.join(map(str, seconds)) or 'none'}")
+
+
+def summarize_device_log(build_id, session_id):
+    try:
+        trace = request(f"{API}/builds/{build_id}/sessions/{session_id}/devicelogs", as_text=True)
+    except urllib.error.URLError as error:
+        code = error.code if isinstance(error, urllib.error.HTTPError) else type(error).__name__
+        print(f"Recorded device log unavailable: {code}")
+        return
+    print(f"Recorded device log retrieved; bytes={len(trace.encode())}")
+    signals = {
+        "captcha_or_bridge_named": r"HCaptcha|AuthCaptchaPlugin|AuthCaptcha",
+        "captcha_start_error": r"CAPTCHA could not start|Invalid CAPTCHA configuration|CAPTCHA is unavailable|AuthCaptcha.*not implemented",
+        "captcha_result_error": r"CAPTCHA verification did not complete|invalid.sitekey|invalid.domain",
+        "webview_navigation_error": r"didFailProvisionalNavigation|NSURLErrorDomain",
+    }
+    for name, pattern in signals.items():
+        print(f"Device log {name}={bool(re.search(pattern, trace, re.I))}")
+
+
 def inspect_session(app_url):
     build_rows = request(API + "/builds.json?limit=10")
     builds = [
@@ -213,6 +291,18 @@ def inspect_session(app_url):
         print(f"Appium recorded a source request: {bool(re.search(r'/(?:source)\b', trace))}")
         print(f"Appium log contains hCaptcha domain: {bool(re.search(r'[a-z.]*hcaptcha\.com', trace, re.I))}")
         print(f"Appium log contains the app authentication error: {'認証できませんでした' in trace}")
+        for command in ("click", "value"):
+            pattern = rf"POST /(?:wd/hub/)?session/[^\s/]+/element/[^\s/]+/{command}\b"
+            print(f"Appium {command} command lines: {len(re.findall(pattern, trace, re.I))}")
+        print(f"Appium screenshot command recorded: {bool(re.search(r'GET /[^ ]+/screenshot', trace))}")
+        print(f"Appium recorded dummy login email: {'snow-device-smoke@example.invalid' in trace}")
+    if os.getenv("ANALYZE_IOS_RECORDING") == "true":
+        summarize_device_log(build_id, session_id)
+        print(f"Standalone screenshot metadata present: {any('screenshot' in key.lower() and bool(value) for key, value in record.items())}")
+        try:
+            summarize_recording(record)
+        except subprocess.TimeoutExpired:
+            print("Recording analysis timed out")
     if status not in ("done", "timeout", "failed", "passed"):
         raise RuntimeError("Terminal session status not confirmed")
 
