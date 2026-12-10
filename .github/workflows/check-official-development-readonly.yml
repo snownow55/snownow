@@ -31,6 +31,10 @@ on:
         description: Tap positions derived from screenshots taken only before sign-in
         type: boolean
         default: false
+      visual_live_post:
+        description: Check the post form via the live list card after detail confirmation
+        type: boolean
+        default: false
       webview:
         description: Use the installed app WebView DOM instead of native navigation taps
         type: boolean
@@ -82,6 +86,7 @@ jobs:
           RUN_IOS_DEVICE: ${{ inputs.run_device }}
           RELEASE_IOS_SMOKE: ${{ inputs.release_smoke }}
           RELEASE_IOS_VISUAL: ${{ inputs.visual }}
+          RELEASE_IOS_VISUAL_LIVE_POST: ${{ inputs.visual_live_post }}
           RELEASE_IOS_WEBVIEW: ${{ inputs.webview }}
           RELEASE_IOS_FORM_ONLY: ${{ inputs.form_only }}
           RELEASE_IOS_NAVIGATION_ONLY: ${{ inputs.navigation_only }}

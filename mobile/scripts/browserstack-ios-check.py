@@ -326,6 +326,11 @@ def release_checks(endpoint):
                 time.sleep(.4)
             raise RuntimeError("Expected link was not found in the visible signed-out screen by OCR")
 
+        live_post = os.getenv("RELEASE_IOS_VISUAL_LIVE_POST") == "true"
+        if live_post:
+            tap_visible_text(r"ゲレンデの今", tries=3)
+            wait_for(lambda ui: "ユーザー現地投稿（無料公開）" in ui or "最新投稿順" in ui,
+                     "Live resort list was not shown")
         field = "//*[@type='XCUIElementTypeSearchField' or @placeholderValue='スキー場名・読み仮名']"
         try:
             tap(field)
@@ -338,11 +343,14 @@ def release_checks(endpoint):
         except urllib.error.HTTPError:
             pointer((190, 115))
         print("Signed-out facility search applied")
-        tap_visible_text(r"コンディションを見る|詳細を見る")
-        print("Screenshot-derived resort link coordinate tapped")
-        wait_for(lambda ui: "最新投稿" in ui and "札幌国際" in ui, "Visual tap did not reach resort detail")
-        print("PASS: resort detail reached with a screenshot-derived touch coordinate")
-        tap_visible_text(r"このスキー場の情報を投稿|情報を投稿")
+        if live_post:
+            tap_visible_text(r"投稿する")
+        else:
+            tap_visible_text(r"コンディションを見る|詳細を見る")
+            print("Screenshot-derived resort link coordinate tapped")
+            wait_for(lambda ui: "最新投稿" in ui and "札幌国際" in ui, "Visual tap did not reach resort detail")
+            print("PASS: resort detail reached with a screenshot-derived touch coordinate")
+            tap_visible_text(r"このスキー場の情報を投稿|情報を投稿")
         wait_for(lambda ui: "投稿にはログインが必要です" in ui, "Visual tap did not reach the posting gate")
         print("PASS: resort post link reached the signed-out posting gate")
         tap_visible_text(r"^ログイン$", tries=2)
