@@ -424,7 +424,9 @@ def release_checks(endpoint):
                   }.items()}))
             raise
         print("PASS: morning conditions and downloaded resort list rendered")
-        tap(localized("ゲレンデの今", "Live conditions"))
+        tap("//*[(@type='XCUIElementTypeButton' or @name='tab-live') and "
+            "(contains(@name,'ゲレンデの今') or contains(@label,'ゲレンデの今') or "
+            "contains(@name,'Live conditions') or contains(@label,'Live conditions') or @name='tab-live')]")
         wait_for(lambda ui: re.search(r"最新投稿順|Latest reports|ユーザー現地投稿（無料公開）|User reports \(free access\)", ui, re.I),
                  "Live conditions view not observed", 12)
         print("PASS: live conditions view rendered")
@@ -436,10 +438,10 @@ def release_checks(endpoint):
         enter("//XCUIElementTypeTextField", email)
         enter("//XCUIElementTypeSecureTextField", password)
         tap("//XCUIElementTypeButton[@name='ログイン' or @label='ログイン']")
-        wait_for(lambda ui: "XCUIElementTypeSecureTextField" not in ui and re.search(r"スキー場|resort", ui, re.I),
+        wait_for(lambda ui: "XCUIElementTypeSecureTextField" not in ui and re.search(r"マイページ|My page", ui, re.I),
                  "Return from the member login screen not observed", 20)
-        tap(localized("マイページ", "My Page"))
-        wait_for(lambda ui: re.search(r"自分の投稿履歴|My (?:post|report)(?:ing)? history", ui, re.I)
+        tap(localized("マイページ", "My page"))
+        wait_for(lambda ui: re.search(r"自分の投稿履歴|My reports", ui, re.I)
                  and re.search(r"ログアウト|Sign out", ui, re.I), "Signed-in member page not observed", 18)
         print("PASS: production test member signed in and My Page rendered")
         return
