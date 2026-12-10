@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -31,6 +32,24 @@ def read(label, path):
         return None
 
 
+def read_inventory(label, path):
+    response = read(label, path)
+    if isinstance(response, list):
+        return response
+    if isinstance(response, dict):
+        for key in ("apps", "data"):
+            if isinstance(response.get(key), list):
+                return response[key]
+        message = str(response.get("message", ""))
+        no_uploads = bool(re.search(
+            r"no (?:uploaded )?apps?|apps? not found|(?:haven.t|not) uploaded", message, re.I
+        ))
+        print(f"{label}: message returned; no_uploads={no_uploads}")
+        if no_uploads:
+            return []
+    return None
+
+
 def inventory(apps):
     matches = []
     for app in apps:
@@ -47,6 +66,44 @@ def inventory(apps):
         if version_ok and build_ok and re.fullmatch(r"bs://[0-9a-fA-F]+", str(app.get("app_url", ""))):
             matches.append(app["app_url"])
     return matches
+
+
+def element(endpoint, xpath):
+    value = request(endpoint + "/element", "POST", {"using": "xpath", "value": xpath})["value"]
+    element_id = value["element-6066-11e4-a52e-4f735466cecf"]
+    if not re.fullmatch(r"[0-9A-Za-z-]+", element_id):
+        raise RuntimeError("Invalid element identifier")
+    return f"{endpoint}/element/{element_id}"
+
+
+def check_challenge(endpoint):
+    sign_in = "//*[@name='ログイン' or @label='ログイン']"
+    request(element(endpoint, sign_in) + "/click", "POST", {})
+    email = element(endpoint, "//XCUIElementTypeTextField")
+    password = element(endpoint, "//XCUIElementTypeSecureTextField")
+    # A reserved, nonexistent address ensures that even a silent CAPTCHA
+    # success cannot authenticate or change a real production account.
+    request(email + "/value", "POST", {"text": "snow-device-smoke@example.invalid"})
+    request(password + "/value", "POST", {"text": "dummy-password-only"})
+    request(element(endpoint, "//XCUIElementTypeButton[@name='ログイン' or @label='ログイン']") + "/click", "POST", {})
+    challenge = r"hcaptcha|verification challenge|select all (?:images|squares)|画像を選択"
+    for _ in range(8):
+        source = request(endpoint + "/source")["value"]
+        if re.search(challenge, source, re.I):
+            print("PASS: a CAPTCHA challenge was visible in the device accessibility tree")
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("No visible challenge detected; CAPTCHA cancellation was not verified")
+    close = "//XCUIElementTypeButton[@name='Cancel' or @name='Close' or @name='キャンセル' or @name='閉じる']"
+    request(element(endpoint, close) + "/click", "POST", {})
+    for _ in range(8):
+        source = request(endpoint + "/source")["value"]
+        if not re.search(challenge, source, re.I) and "ログイン" in source:
+            print("PASS: cancelled the CAPTCHA challenge and returned to sign-in")
+            return
+        time.sleep(1)
+    raise RuntimeError("Return to sign-in after CAPTCHA cancellation was not verified")
 
 
 def smoke(app):
@@ -72,6 +129,7 @@ def smoke(app):
         if not re.search(r"SNOW\s*VIKING|朝のコンディション|ゲレンデの今|Morning conditions", source, re.I):
             raise RuntimeError("SNOW VIKING UI not visible")
         print("PASS: the uploaded IPA started and SNOW VIKING UI was visible")
+        check_challenge(endpoint)
     finally:
         request(endpoint, "DELETE")
 
@@ -83,16 +141,12 @@ def main():
         raise RuntimeError("BrowserStack credentials unavailable")
 
     plan = read("App Automate plan", "/plan.json")
-    apps = read("App Automate inventory", "/recent_apps?limit=30")
-    print(f"Plan response shape: {type(plan).__name__}; inventory response shape: {type(apps).__name__}")
-    if isinstance(apps, dict):
-        print("Inventory response fields present:", ", ".join(
-            name for name in ("apps", "data", "message", "error", "app_url") if name in apps
-        ))
-        if isinstance(apps.get("apps"), list):
-            apps = apps["apps"]
-        elif isinstance(apps.get("data"), list):
-            apps = apps["data"]
+    individual = read_inventory("App Automate individual inventory", "/recent_apps?limit=30")
+    group = read_inventory("App Automate group inventory", "/recent_group_apps?limit=30")
+    apps = list({
+        row.get("app_url"): row for source in (individual, group) if source is not None
+        for row in source if isinstance(row, dict)
+    }.values()) if individual is not None or group is not None else None
     plan = plan if isinstance(plan, dict) else {}
     plan_name = plan.get("automate_plan", "")
     print(f"Plan name present: {bool(plan_name)}; trial balance field present: {'trial_minutes_remaining' in plan}")
