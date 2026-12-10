@@ -44,7 +44,16 @@ def read_inventory(label, path):
         no_uploads = bool(re.search(
             r"no (?:uploaded )?apps?|apps? not found|(?:haven.t|not) uploaded", message, re.I
         ))
-        print(f"{label}: message returned; no_uploads={no_uploads}")
+        # Classify without emitting account identifiers or provider text.
+        reasons = {
+            "access_or_entitlement": r"permission|unauthori[sz]|forbidden|not .{0,25}access|entitlement|not allowed",
+            "trial_or_subscription": r"trial|subscri|plan|upgrad|expir|activation|valid license",
+            "account_or_group": r"group|team|organization|account|user",
+            "no_inventory": r"not found|does not exist|no record|no app|no upload|empty|haven.t uploaded",
+            "request_or_service": r"parameter|invalid|malformed|service|unavailable|limit|try again",
+        }
+        categories = ",".join(key for key, pattern in reasons.items() if re.search(pattern, message, re.I))
+        print(f"{label}: message returned; no_uploads={no_uploads}; categories={categories or 'unclassified'}")
         if no_uploads:
             return []
     return None
