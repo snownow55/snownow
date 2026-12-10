@@ -11,7 +11,7 @@ import { localPostingDeadline, postingStatus, remainingPostTime } from "@/lib/po
 import { canSubmitPost } from "@/lib/auth-policy";
 import { useResortMaster } from "@/lib/use-resort-master";
 import { postUrl, regionUrl } from "@/lib/resort-master";
-import { AuthCaptcha, captchaSiteKey } from "@/components/auth-captcha";
+import { AuthCaptcha, useGuestCaptchaAvailable } from "@/components/auth-captcha";
 import { supabase } from "@/lib/supabase";
 import { postErrorMessage } from "@/lib/post-error";
 function PostForm() {
@@ -25,8 +25,9 @@ function PostForm() {
   const [captchaAttempt, setCaptchaAttempt] = useState(0);
   const [postedAsGuest, setPostedAsGuest] = useState<string>();
   const guest = !user || user.is_anonymous;
-  const guestUnavailable = !user && !captchaSiteKey;
-  const canStartGuest = !user && !!captchaSiteKey && !!captchaToken && !!supabase;
+  const captchaAvailable = useGuestCaptchaAvailable();
+  const guestUnavailable = !user && !captchaAvailable;
+  const canStartGuest = !user && captchaAvailable && !!captchaToken && !!supabase;
   const searchParams = useSearchParams();
   const master = useResortMaster();
   const requestedResort = searchParams.get("resort");
@@ -323,7 +324,7 @@ function PostForm() {
             </p>
           )}
           {guest && !guestUnavailable && <p className="text-sm">{t("「匿名ユーザー」として投稿されます。")}</p>}
-          {!user && captchaSiteKey && <AuthCaptcha key={captchaAttempt} onToken={setCaptchaToken} />}
+          {!user && captchaAvailable && <AuthCaptcha key={captchaAttempt} onToken={setCaptchaToken} />}
           {guestUnavailable ? (
             <div className="mt-4 space-y-3">
               <p role="status" className="text-sm">{t("現在、匿名投稿を利用できません。")}</p>

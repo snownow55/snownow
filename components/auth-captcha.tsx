@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLanguage } from "./language-provider";
 
 export const captchaSiteKey = process.env.NEXT_PUBLIC_HCAPTCHA_SITE_KEY;
+export function useGuestCaptchaAvailable() { return Boolean(captchaSiteKey); }
 
 type HCaptcha = {
   render(container: HTMLElement, options: {

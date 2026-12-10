@@ -17,7 +17,7 @@ function watchHash(update: () => void) {
   return () => window.removeEventListener("hashchange", update);
 }
 
-export function MobileNav() {
+export function MobileNav({ clientNavigation = false }: { clientNavigation?: boolean } = {}) {
   const { t } = useLanguage();
   const pathname = usePathname();
   const hash = useSyncExternalStore(watchHash, () => window.location.hash, () => "");
@@ -34,7 +34,7 @@ export function MobileNav() {
           className: `flex h-[3.75rem] flex-col items-center justify-center gap-1 text-xs ${active ? "font-bold text-brand" : "text-ink"}`,
           children: <><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>{t(label)}</>,
         };
-        if (href.startsWith("/me")) return <a key={href} {...attrs} />;
+        if (!clientNavigation && href.startsWith("/me")) return <a key={href} {...attrs} />;
         return <Link key={href} {...attrs} />;
       })}
     </nav>
