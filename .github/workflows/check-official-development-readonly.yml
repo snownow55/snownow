@@ -19,6 +19,10 @@ on:
         description: Read the recorded device result without starting a device
         type: boolean
         default: false
+      release_smoke:
+        description: Run App Store pre-submission checks instead of the CAPTCHA display probe
+        type: boolean
+        default: false
       run_device:
         description: Run the device smoke after quota and build checks
         type: boolean
@@ -55,4 +59,7 @@ jobs:
           ANALYZE_IOS_RECORDING: ${{ inputs.inspect_device_session }}
           INSPECT_IOS_SESSION: ${{ inputs.inspect_device_session }}
           RUN_IOS_DEVICE: ${{ inputs.run_device }}
+          RELEASE_IOS_SMOKE: ${{ inputs.release_smoke }}
+          IOS_TEST_EMAIL: ${{ secrets.IOS_TEST_EMAIL || secrets.PROD_TEST_EMAIL }}
+          IOS_TEST_PASSWORD: ${{ secrets.IOS_TEST_PASSWORD || secrets.PROD_TEST_PASSWORD }}
         run: python3 mobile/scripts/browserstack-ios-check.py

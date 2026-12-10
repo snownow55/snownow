@@ -134,6 +134,97 @@ def check_challenge(endpoint):
     raise RuntimeError("Return to sign-in after CAPTCHA cancellation was not verified")
 
 
+def release_checks(endpoint):
+    def source():
+        return request(endpoint + "/source")["value"]
+
+    def wait_for(predicate, message, seconds=8):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if predicate(source()):
+                return
+            time.sleep(.5)
+        raise RuntimeError(message)
+
+    def tap(xpath):
+        request(element(endpoint, xpath) + "/click", "POST", {})
+
+    def named(text):
+        return f"//*[@name='{text}' or @label='{text}']"
+
+    def enter(xpath, value):
+        request(element(endpoint, xpath) + "/value", "POST", {"text": value})
+
+    failures = []
+
+    def verify(label, check):
+        try:
+            check()
+        except (RuntimeError, urllib.error.URLError, KeyError):
+            print(f"NOT VERIFIED: {label}")
+            failures.append(label)
+        else:
+            print(f"PASS: {label}")
+
+    def login():
+        tap(named("ログイン"))
+        enter("//XCUIElementTypeTextField", email)
+        enter("//XCUIElementTypeSecureTextField", password)
+        tap("//XCUIElementTypeButton[@name='ログイン' or @label='ログイン']")
+        wait_for(lambda ui: "ログアウト" in ui and "ログイン中" in ui, "Signed-in state not observed")
+
+    def logout():
+        tap(named("ログアウト"))
+        wait_for(lambda ui: "ログイン" in ui and "ログアウト" not in ui, "Signed-out state not observed")
+
+    def restart():
+        for command in ("terminateApp", "activateApp"):
+            request(endpoint + "/execute/sync", "POST",
+                    {"script": "mobile: " + command, "args": [{"bundleId": "jp.snowviking.app"}]})
+        wait_for(lambda ui: "ログアウト" in ui and "ログイン中" in ui, "Restored session not observed")
+
+    email, password = os.getenv("IOS_TEST_EMAIL"), os.getenv("IOS_TEST_PASSWORD")
+    signed_in = False
+    if email and password:
+        verify("existing test account login", login)
+        if not failures:
+            verify("logout", logout)
+            verify("login again", login)
+        signed_in = not failures
+        if signed_in:
+            verify("session retained on app relaunch", restart)
+    else:
+        print("SKIP: existing account login, logout, re-login and restart persistence (test account secrets unavailable)")
+
+    resort = "札幌国際"
+    verify("resort list", lambda: wait_for(
+        lambda ui: "全エリアのスキー場" in ui and resort in ui, "Resort list not found", 18))
+
+    def search():
+        field = "//*[@type='XCUIElementTypeSearchField' or @placeholderValue='スキー場名・読み仮名']"
+        tap(field)
+        enter(field, resort)
+        wait_for(lambda ui: f'value="{resort}"' in ui and "検索をクリア" in ui
+                 and resort in ui and "キロロスノーワールド" not in ui, "Filtered Japanese search not observed")
+    verify("Japanese text entry and search filtering (direct input)", search)
+
+    def detail():
+        tap("//*[(@type='XCUIElementTypeLink' or @type='XCUIElementTypeButton') and "
+            "(contains(@name,'詳細を見る') or contains(@label,'詳細を見る'))][1]")
+        wait_for(lambda ui: "最新投稿" in ui and resort in ui, "Resort details not found")
+    verify("resort detail", detail)
+
+    def post():
+        tap("//*[contains(@name,'このスキー場の情報を投稿') or contains(@label,'このスキー場の情報を投稿')]")
+        if signed_in:
+            wait_for(lambda ui: "現地コメント" in ui and "雪質" in ui, "Posting form not found")
+        else:
+            wait_for(lambda ui: "投稿にはログインが必要です" in ui, "Posting login gate not found")
+    verify("posting form shown without submission" if signed_in else "signed-out posting login gate", post)
+    if failures:
+        raise RuntimeError("One or more release checks could not be verified")
+
+
 def smoke(app):
     caps = {
         "platformName": "iOS",
@@ -145,6 +236,9 @@ def smoke(app):
             "projectName": "SNOW VIKING",
             "buildName": "iOS 1.0.2 build 6",
             "sessionName": "Launch and verify app UI",
+            **({"video": False, "debug": False, "networkLogs": False, "deviceLogs": False,
+                "appiumLogs": False, "maskCommands": "setValues,getValues,screenshot"}
+               if os.getenv("RELEASE_IOS_SMOKE") == "true" else {}),
         },
     }
     session = request(HUB + "/session", "POST", {"capabilities": {"alwaysMatch": caps}}, timeout=60)
@@ -157,7 +251,10 @@ def smoke(app):
         if not re.search(r"SNOW\s*VIKING|朝のコンディション|ゲレンデの今|Morning conditions", source, re.I):
             raise RuntimeError("SNOW VIKING UI not visible")
         print("PASS: the uploaded IPA started and SNOW VIKING UI was visible")
-        check_challenge(endpoint)
+        if os.getenv("RELEASE_IOS_SMOKE") == "true":
+            release_checks(endpoint)
+        else:
+            check_challenge(endpoint)
     finally:
         # Leave enough time for termination even if a remote command stalled.
         signal.alarm(0)
