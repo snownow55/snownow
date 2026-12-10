@@ -19,6 +19,10 @@ on:
         description: Read the recorded device result without starting a device
         type: boolean
         default: false
+      web_member:
+        description: Verify approved Web production member and reversible like smoke
+        type: boolean
+        default: false
       release_smoke:
         description: Run App Store pre-submission checks instead of the CAPTCHA display probe
         type: boolean
@@ -59,7 +63,7 @@ jobs:
   browserstack:
     if: github.repository == 'snownow55/snownow' && github.ref == 'refs/heads/test/browserstack-ios'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -74,7 +78,19 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-jpn
+      - name: Install existing Playwright runner
+        if: inputs.web_member
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install chromium
+      - name: Check Web production My Page and reversible like
+        if: inputs.web_member
+        env:
+          IOS_TEST_EMAIL: ${{ secrets.IOS_TEST_EMAIL }}
+          IOS_TEST_PASSWORD: ${{ secrets.IOS_TEST_PASSWORD }}
+        run: node mobile/scripts/web-production-member-check.cjs
       - name: Check plan and find the uploaded iOS build
+        if: ${{ !inputs.web_member }}
         env:
           BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
           BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
