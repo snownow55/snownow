@@ -15,7 +15,7 @@ async function main() {
   if (!email || !password) throw new Error("Production test account unavailable");
   const browser = await chromium.launch();
   let stage = "browser setup";
-  let target, headers, allowed, dirty = false;
+  let target, headers, readHeaders, allowed, dirty = false;
   const eligible = new Map();
   try {
     const context = await browser.newContext({ locale: "ja-JP", serviceWorkers: "block" });
@@ -23,6 +23,12 @@ async function main() {
       const request = route.request();
       const url = new URL(request.url());
       if (![site, db].includes(url.origin)) return route.abort();
+      if (url.origin === db && url.pathname === "/rest/v1/snow_posts" && request.method() === "GET") {
+        const observed = await request.allHeaders();
+        if (observed.authorization && observed.apikey) readHeaders = {
+          authorization: observed.authorization, apikey: observed.apikey, "content-type": "application/json",
+        };
+      }
       if (["GET", "HEAD", "OPTIONS"].includes(request.method())) return route.continue();
       if (request.method() !== "POST" || url.origin !== db) return route.abort();
       if (url.pathname === "/auth/v1/token" && url.searchParams.get("grant_type") === "password") {
@@ -71,8 +77,40 @@ async function main() {
     try {
       await expect(button).toBeEnabled({ timeout: 13000 });
     } catch {
-      console.log("SKIP: no eligible unliked report visible today; no new report created");
-      return;
+      stage = "read-only discovery of eligible current-day reports";
+      assert.ok(readHeaders);
+      const now = Date.now(), day = 86400000, offset = 9 * 3600000;
+      const jstMidnight = Math.floor((now + offset) / day) * day - offset;
+      const url = new URL(db + "/rest/v1/snow_posts");
+      url.searchParams.set("select", "id,resort");
+      url.searchParams.append("created_at", "gte." + new Date(jstMidnight).toISOString());
+      url.searchParams.append("created_at", "lte." + new Date(now).toISOString());
+      url.searchParams.set("order", "created_at.desc");
+      url.searchParams.set("limit", "100");
+      const reportsResponse = await context.request.get(url.href, { headers: readHeaders, timeout: 12000 });
+      assert.equal(reportsResponse.ok(), true);
+      const visible = await reportsResponse.json();
+      console.log("Read-only cross-check: visible current-day reports found=" + visible.length);
+      if (!visible.length) {
+        console.log("SKIP: no public report eligible today; no new report created or like changed");
+        return;
+      }
+      const reactions = await context.request.post(readURL, {
+        headers: readHeaders, data: { p_ids: visible.map(row => row.id) }, timeout: 12000,
+      });
+      assert.equal(reactions.ok(), true);
+      const reactionRows = await reactions.json();
+      for (const row of reactionRows) eligible.set(row.post_id, row);
+      const candidates = reactionRows.filter(row => row.can_like === true && row.liked === false);
+      console.log("Read-only cross-check: eligible unliked reports found=" + candidates.length);
+      if (!candidates.length) {
+        console.log("SKIP: no eligible unliked report today; no like changed");
+        return;
+      }
+      const resort = visible.find(row => row.id === candidates[0].post_id)?.resort;
+      assert.equal(typeof resort, "string");
+      await page.goto(site + "/resort/" + encodeURIComponent(resort), { waitUntil: "domcontentloaded" });
+      await expect(button).toBeEnabled({ timeout: 10000 });
     }
     const card = button.locator("xpath=ancestor::article[1]");
     const initial = Number((await button.getAttribute("aria-label")).match(/\(([0-9,]+)\)/)[1].replaceAll(",", ""));
