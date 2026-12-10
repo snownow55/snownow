@@ -71,7 +71,7 @@ workflows:
       node: 22
       xcode: latest
       ios_signing:
-        distribution_type: app_store
+        distribution_type: ad_hoc
         bundle_identifier: jp.snowviking.app
     scripts:
       - name: Verify development project and public keys
@@ -81,7 +81,9 @@ workflows:
           npm ci
           npm ci --prefix mobile
           npm run ios:prepare --prefix mobile
-      - name: Apply existing signing profiles
+      - name: Label the development app on the device
+        script: /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName SNOW VIKING DEV' mobile/ios/App/App/Info.plist
+      - name: Apply Ad Hoc signing profile with registered test devices
         script: xcode-project use-profiles
       - name: Build development-only IPA
         script: xcode-project build-ipa --project "$CM_BUILD_DIR/mobile/ios/App/App.xcodeproj" --scheme App

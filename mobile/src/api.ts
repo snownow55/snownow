@@ -1,7 +1,13 @@
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { supabase } from "./supabase";
+import { developmentPosts } from "./development-posts";
 const allowedPaths = new Set(["/api/posts", "/api/posts/manage", "/api/account/delete"]);
 const development = import.meta.env.VITE_SUPABASE_PROJECT_REF === "viidjrhaoxcvunbfdbni";
+const directDevelopmentPosts = import.meta.env.VITE_AUTH_E2E_DEV === "true";
+if (directDevelopmentPosts && (!development ||
+  import.meta.env.VITE_SUPABASE_URL !== "https://viidjrhaoxcvunbfdbni.supabase.co")) {
+  throw new Error("Development posting requires snownow-dev");
+}
 const expectedOrigin = development
   ? "https://snownow-git-feat-my-page-and-likes-snownow2.vercel.app"
   : "https://snowviking.jp";
@@ -14,6 +20,7 @@ export function initializeApi() {
   const original = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     if (typeof input !== "string" || !allowedPaths.has(input)) return original(input, init);
+    if (directDevelopmentPosts) return developmentPosts(supabase, input, init);
     const { data, error } = supabase ? await supabase.auth.getSession() : { data: { session: null }, error: null };
     if (error) throw new Error("Session unavailable");
     const headers = new Headers(init?.headers);

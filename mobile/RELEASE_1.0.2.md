@@ -14,15 +14,18 @@
 | hCaptcha | 既存iOSのネイティブSDKで実トークンを取得し、CAPTCHAを有効にした開発Supabaseが受理。会員ログインも成功 |
 | 日本語IME修正 | 変換中に検索が確定されず、変換確定後に施設が絞り込まれる |
 
-## 開発Previewのアクセス
+## 今回のiPhone実機テスト
 
-既存のVercelプロジェクト `snownow` の **Settings → Deployment Protection → Protection Bypass for Automation** で、自動テストに使用済みのSecretを確認する。GitHub `snownow55/snownow` の **Settings → Secrets and variables → Actions → New repository secret** に `DEV_WEB_VERCEL_BYPASS` として登録する。既存のキーを使う場合に設定更新や再デプロイは不要。ワークフローは開発ブランチの固定Previewにだけこの値を送信する。チャットへ値を貼り付けない。既存キーが使えない場合は対象の開発デプロイだけのShareable Linkを選択肢とし、プロジェクト全体の保護設定を緩めない。hCaptchaの許可ホストと実際に開くホストが一致することを確認する。
+- VercelのSecret登録とWebの自動検証は省略。開発IPAの投稿は認証済みユーザーの権限で既存の snownow-dev RPC を呼ぶ。匿名認証とhCaptcha検証、投稿制限と所有者確認は同じ開発DBで行う。配布IPAは通常の本番投稿APIを引き続き使う。
+- iPhoneのUDIDをAd Hocプロファイルに含める。未登録の場合だけ、既存CodemagicのTest devicesから登録するか、Apple DeveloperのDevicesで同じチームに登録する。既存の配布証明書と、該当端末を含む `jp.snowviking.app` のAd Hocプロファイルを使う。
+- 開発ワークフローが完了したら、登録したiPhoneでCodemagicのArtifactsのインストールリンクを開く。ホーム画面の名前は「SNOW VIKING DEV」。既存版と同じBundle IDのため、同じ端末では既存版を置き換える場合がある。開発と本番の認証はSupabaseプロジェクト別に保存する。既存版を残したい場合は別の登録済み端末を使う。
+- 開発アプリで匿名投稿し、完了後に登録なしで一覧・詳細に戻る。テスト用コメントは識別できる文字列にし、匿名のまま削除するときはアプリ内の自分の投稿から行う。会員でいいねの追加・取消を試すために残す場合は、投稿の識別子を控えて検証後に開発DBからその投稿だけを片付ける。会員のマイページ・いいね、日本語キーボードでの検索も同じ開発IPAで確認する。
 
 ## Codemagic
 
 | 成果物 | ワークフロー | 構成 | 実行上限 |
 | --- | --- | --- | --- |
-| 開発用IPA | `ios-auth-e2e` | 既存の `snowviking-ios-auth-dev` に開発Supabaseの公開キーと開発hCaptchaの公開サイトキー。統合ブランチ上で開発ref・URL・Previewを固定し、既存署名で非公開Artifactsへ保存 | 20分 |
+| 開発用IPA | `ios-auth-e2e` | 既存の `snowviking-ios-auth-dev` に開発Supabaseの公開キーと開発hCaptchaの公開サイトキー。統合ブランチ上で開発ref・URL・Previewを固定し、登録端末向けAd Hoc署名でArtifactsへ保存 | 20分 |
 | 配布用IPA | `ios-testflight` | 既存の `snowviking-ios`、本番の公開キーとサイトキー、App Store Connect署名連携 `SNOW_VIKING` を再利用。TestFlightまで | 60分 |
 
 - どちらもMac mini M2。公式料金では個人枠は月500分。実際のアプリ所有アカウントのプラン・残量は **Billing / Usage** で確認する。両方1回ずつのビルド上限は計80分。開始前にこの残量と追加課金が発生しないことを確認し、決済手段の追加やプラン変更は行わない。
@@ -38,8 +41,8 @@
 
 ## 承認後の順序
 
-1. 開発WebのVercel保護には既存のアクセス手段を利用する。実hCaptcha、匿名認証、投稿と一覧・詳細表示、会員登録せず閲覧に戻れること、再投稿と不正入力の拒否、既存会員のログインと投稿、テストデータ削除を一連で確認する。
-2. 署名付きビルドを承認後、可能なら開発専用の既存設定で、この統合コミットからiOSを検証する。開発用公開キー・サイトキー・Supabase refを使用する。開発用APIは固定Previewに接続するため、Vercel保護とネイティブAPIの許可を開発側で事前に確認する。Vercelの認証情報をIPAに入れない。既存のBrowserStackスクリプトが確認するのは会員認証まで。投稿APIの実試験には開発Previewへの有効なネイティブ接続が別途必要。
+1. Codemagicの開発グループとAd Hoc端末を確認して開発IPAを作り、実機で5項目を通す。テスト投稿の消去、ログインへの回帰、一日内の公開投稿に対するいいねの取消を確認する。
+2. 実機で合格した同じSHAを配布ビルドに選ぶ。配布前に本番のネイティブ投稿APIが対応していることをOPTIONSで照合する。開発用と配布用のhCaptchaサイトキー・Supabase refを照合する。
 3. 本番用は既存Codemagic `ios-testflight` を手動実行する。App Store Connectの全バージョンの履歴から次のビルド番号が付く。公開用IPAをTestFlightで1回確認し、プロジェクト・サイトキー・署名済みIPAの依存関係と輸出コンプライアンスを照合する。提出は別承認。
 4. 公開より先に本番SupabaseのCAPTCHAを有効にすると、トークン未対応の1.0.1の認証に影響する。Web・新iOSが利用可能になってから、旧版利用者の更新方針を決める。旧版の利用を維持する必要がある間は本番CAPTCHA・匿名認証とも保留する。
 5. 本番有効化の承認後、WebのhCaptchaサイトキーとSupabaseの同じ構成を照合する。CAPTCHAを有効にし既存会員の認証を確認してから、匿名認証を有効にする。問題時はまず匿名認証を停止し、発行済みの匿名セッションによる投稿を止める必要があれば既存の緊急停止SQLを別途承認の上で適用する。予定している追加マイグレーションはない。

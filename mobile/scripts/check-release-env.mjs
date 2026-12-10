@@ -1,3 +1,4 @@
+if (process.env.VITE_AUTH_E2E_DEV === "true") throw new Error("Development posting is forbidden in distribution builds");
 if ((process.env.CM_BUILD_ID || process.env.CM_BRANCH) && process.env.CM_BRANCH !== "release/ios-1.0.2-integrated") {
   throw new Error("Select release/ios-1.0.2-integrated for the iOS candidate");
 }

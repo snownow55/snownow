@@ -21,12 +21,16 @@ def check_ipa(path):
             raise RuntimeError("Expected the signed SNOW VIKING app")
         if info.get("CFBundleShortVersionString") != "1.0.2":
             raise RuntimeError("Expected iOS release candidate 1.0.2")
+        if info.get("CFBundleDisplayName") != "SNOW VIKING DEV" or root + "embedded.mobileprovision" not in names:
+            raise RuntimeError("Expected the device-installable development IPA")
         javascript = [archive.read(name) for name in names if name.startswith(root + "public/") and name.endswith(".js")]
         if not any(DEVELOPMENT_AUTH in part for part in javascript) or any(PRODUCTION_AUTH in part for part in javascript):
             raise RuntimeError("IPA does not exclusively target development Supabase")
         if not any(DEVELOPMENT_HCAPTCHA_ORIGIN in part for part in javascript) or not any(b"AuthCaptcha" in part for part in javascript):
             raise RuntimeError("Development hCaptcha bridge configuration is missing")
-    print("Development IPA bundle identity, signature resources and Auth target verified")
+    if not any(b"submit_snow_post" in part and b"posting_status" in part for part in javascript):
+        raise RuntimeError("Development posting RPC adapter missing from the IPA")
+    print("Development IPA bundle identity, signature resources, Auth and posting adapter verified")
     return info
 
 
