@@ -379,6 +379,15 @@ def inspect_session(app_url):
         if row.get("automation_session", {}).get("app_details", {}).get("app_url") == app_url
     ]
     print(f"Matching sessions in BrowserStack build: {len(sessions)}")
+    if os.getenv("RELEASE_IOS_SMOKE") == "true":
+        for session in sessions:
+            status, duration = session.get("status"), session.get("duration")
+            if status in ("running", "done", "timeout", "failed", "passed"):
+                duration = str(duration)
+                print(f"Matching IPA session: {status}; seconds={duration if duration.isdecimal() else 'unreported'}")
+        if not sessions or any(session.get("status") not in ("done", "timeout", "failed", "passed") for session in sessions):
+            raise RuntimeError("Terminal state not confirmed for every matching session")
+        return
     if len(sessions) != 1:
         raise RuntimeError("Expected exactly one session for the app and build label")
     session_id = sessions[0]["hashed_id"]

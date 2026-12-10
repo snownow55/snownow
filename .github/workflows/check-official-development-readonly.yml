@@ -49,7 +49,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Prepare recording and OCR tools
-        if: inputs.inspect_device_session
+        if: inputs.inspect_device_session && !inputs.release_smoke
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-jpn
@@ -60,7 +60,7 @@ jobs:
           EXPECTED_IOS_APP_URL: ${{ inputs.app_url }}
           REPORTED_BUILD_6: ${{ inputs.reported_build_6 }}
           CONFIRMED_FREE_MINUTES: ${{ inputs.confirmed_free_minutes }}
-          ANALYZE_IOS_RECORDING: ${{ inputs.inspect_device_session }}
+          ANALYZE_IOS_RECORDING: ${{ inputs.inspect_device_session && !inputs.release_smoke }}
           INSPECT_IOS_SESSION: ${{ inputs.inspect_device_session }}
           RUN_IOS_DEVICE: ${{ inputs.run_device }}
           RELEASE_IOS_SMOKE: ${{ inputs.release_smoke }}
