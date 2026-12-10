@@ -3,6 +3,10 @@ name: SNOW VIKING development iOS Auth E2E (manual)
 on:
   workflow_dispatch:
     inputs:
+      exercise_dev_post:
+        description: Save and clean up one anonymous report on snownow-dev during Web mode
+        type: boolean
+        default: false
       mode:
         type: choice
         options: [preflight, transfer, native, web]
@@ -49,5 +53,6 @@ jobs:
       - name: Check development Web anonymous Auth
         if: inputs.mode == 'web'
         env:
+          DEV_WEB_TEST_POST: ${{ inputs.exercise_dev_post }}
           DEV_WEB_VERCEL_BYPASS: ${{ secrets.DEV_WEB_VERCEL_BYPASS }}
         run: node mobile/scripts/dev-web-anonymous-check.cjs
