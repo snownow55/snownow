@@ -1,58 +1,53 @@
-# Isolated test branch using the existing development-only dispatch ID.
-name: BrowserStack iOS build 6 (manual)
+# Dedicated test branch. Reuses the development dispatch ID without editing main.
+name: SNOW VIKING development iOS Auth E2E (manual)
 on:
   workflow_dispatch:
     inputs:
-      app_url:
-        description: Exact BrowserStack App Automate app URL
+      mode:
+        type: choice
+        options: [preflight, transfer, native, web]
+        default: preflight
+      codemagic_build_id:
+        description: Completed ios-auth-e2e build ID
         type: string
-        required: true
-      reported_build_6:
-        description: Operator verified the uploaded IPA is build 6 when the API omits the build number
-        type: boolean
-        default: false
       confirmed_free_minutes:
-        description: Operator-confirmed free minutes on a plan with no paid subscription (0 if unconfirmed)
+        description: App Automate free minutes confirmed without any paid subscription
         type: number
         default: 0
-      inspect_device_session:
-        description: Read the recorded device result without starting a device
-        type: boolean
-        default: false
-      run_device:
-        description: Run the device smoke after quota and build checks
-        type: boolean
-        default: false
-
 permissions:
   contents: read
-
 concurrency:
   group: browserstack-ios-free-smoke
   cancel-in-progress: false
-
 jobs:
-  browserstack:
-    if: github.repository == 'snownow55/snownow' && github.ref == 'refs/heads/test/browserstack-ios'
+  auth-e2e:
+    if: github.repository == 'snownow55/snownow' && github.ref == 'refs/heads/test/ios-auth-e2e'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Prepare recording and OCR tools
-        if: inputs.inspect_device_session
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-jpn
-      - name: Check plan and find the uploaded iOS build
+      - name: Run development authentication workflow
+        if: inputs.mode != 'web'
         env:
+          AUTH_E2E_MODE: ${{ inputs.mode }}
+          CODEMAGIC_BUILD_ID: ${{ inputs.codemagic_build_id }}
+          CONFIRMED_BROWSERSTACK_FREE_MINUTES: ${{ inputs.confirmed_free_minutes }}
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
           BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
-          EXPECTED_IOS_APP_URL: ${{ inputs.app_url }}
-          REPORTED_BUILD_6: ${{ inputs.reported_build_6 }}
-          CONFIRMED_FREE_MINUTES: ${{ inputs.confirmed_free_minutes }}
-          ANALYZE_IOS_RECORDING: ${{ inputs.inspect_device_session }}
-          INSPECT_IOS_SESSION: ${{ inputs.inspect_device_session }}
-          RUN_IOS_DEVICE: ${{ inputs.run_device }}
-        run: python3 mobile/scripts/browserstack-ios-check.py
+          DEV_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.DEV_SUPABASE_PUBLISHABLE_KEY }}
+          DEV_TEST_EMAIL: ${{ secrets.DEV_TEST_EMAIL }}
+          DEV_TEST_PASSWORD: ${{ secrets.DEV_TEST_PASSWORD }}
+        run: python3 mobile/scripts/auth-e2e-delivery.py
+      - name: Install Web auth runner
+        if: inputs.mode == 'web'
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Check development Web anonymous Auth
+        if: inputs.mode == 'web'
+        env:
+          DEV_WEB_VERCEL_BYPASS: ${{ secrets.DEV_WEB_VERCEL_BYPASS }}
+        run: node mobile/scripts/dev-web-anonymous-check.cjs

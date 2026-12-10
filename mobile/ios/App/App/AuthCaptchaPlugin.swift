@@ -20,27 +20,28 @@ final class AuthCaptchaPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
 
+        let development = call.getBool("development") == true
         DispatchQueue.main.async { [weak self] in
             guard let self else {
                 call.reject("CAPTCHA is unavailable")
                 return
             }
-            self.presentChallenge(siteKey: siteKey, call: call)
+            self.presentChallenge(siteKey: siteKey, development: development, call: call)
         }
     }
 
     @MainActor
-    private func presentChallenge(siteKey: String, call: CAPPluginCall) {
+    private func presentChallenge(siteKey: String, development: Bool, call: CAPPluginCall) {
         guard challenge == nil, let view = bridge?.viewController?.view else {
             call.reject("CAPTCHA is unavailable")
             return
         }
 
         do {
-            let captcha = try HCaptcha(
-                apiKey: siteKey,
-                baseURL: URL(string: "https://snowviking.jp")!
-            )
+            let origin = development
+                ? "https://snownow-git-feat-my-page-and-likes-snownow2.vercel.app"
+                : "https://snowviking.jp"
+            let captcha = try HCaptcha(apiKey: siteKey, baseURL: URL(string: origin)!)
             challenge = captcha
             captcha.configureWebView { [weak self, weak view] webView in
                 webView.frame = view?.bounds ?? .zero
