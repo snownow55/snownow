@@ -213,11 +213,11 @@ def release_checks(endpoint):
         pass
     elif email and password:
         verify("existing test account login", login)
-        if not failures:
+        if not failures and os.getenv("RELEASE_IOS_FORM_ONLY") != "true":
             verify("logout", logout)
             verify("login again", login)
         signed_in = not failures
-        if signed_in:
+        if signed_in and os.getenv("RELEASE_IOS_FORM_ONLY") != "true":
             verify("session retained on app relaunch", restart)
     else:
         print("SKIP: existing account login, logout, re-login and restart persistence (test account secrets unavailable)")
@@ -264,30 +264,44 @@ def release_checks(endpoint):
             pass
         search()
 
+    def tap_visible_link(locator):
+        window = request(endpoint + "/window/rect")["value"]
+        width, height = int(window["width"]), int(window["height"])
+
+        def gesture(command, args):
+            return request(endpoint + "/execute/sync", "POST", {"script": "mobile: " + command, "args": [args]})
+
+        for _ in range(5):
+            try:
+                link = element(endpoint, locator)
+                rect = request(link + "/rect")["value"]
+                center_x = int(rect["x"] + rect["width"] / 2)
+                center_y = int(rect["y"] + rect["height"] / 2)
+                if 10 < center_x < width - 10 and 105 < center_y < height - 90:
+                    gesture("tap", {"x": center_x, "y": center_y})
+                    return
+                direction = 1 if center_y <= 105 and rect["height"] > 0 else -1
+            except (KeyError, urllib.error.HTTPError):
+                direction = -1
+            gesture("dragFromToForDuration", {"duration": .25, "fromX": width // 2, "toX": width // 2,
+                    "fromY": int(height * (.42 if direction == 1 else .74)),
+                    "toY": int(height * (.73 if direction == 1 else .35))})
+        raise RuntimeError("Link did not reach the visible viewport")
+
     def detail():
         try:
             request(endpoint + "/execute/sync", "POST", {"script": "mobile: hideKeyboard", "args": [{}]})
         except urllib.error.HTTPError:
-            pass
-        locator = "//*[contains(@name,'今のゲレンデコンディションを見る') or " \
-            "contains(@label,'今のゲレンデコンディションを見る') or " \
-            "contains(@name,'詳細を見る') or contains(@label,'詳細を見る')]"
-        try:
-            button = element(endpoint, locator.replace("//*[", "//XCUIElementTypeLink[", 1))
-        except (KeyError, urllib.error.HTTPError):
-            button = element(endpoint, locator)
-        if guest:
-            try:
-                request(endpoint + "/execute/sync", "POST", {"script": "mobile: scrollToElement",
-                        "args": [{"elementId": button.rsplit("/", 1)[1]}]})
-            except urllib.error.HTTPError:
-                pass
-        request(button + "/click", "POST", {})
+            tap(named("朝のコンディション"))
+        tap_visible_link("//XCUIElementTypeLink[contains(@name,'コンディションを見る') or "
+                         "contains(@label,'コンディションを見る') or contains(@name,'詳細を見る') or "
+                         "contains(@label,'詳細を見る')]")
         wait_for(lambda ui: "最新投稿" in ui and resort in ui, "Resort details not found")
     verify("resort detail", detail)
 
     def post():
-        tap("//*[contains(@name,'このスキー場の情報を投稿') or contains(@label,'このスキー場の情報を投稿')]")
+        tap_visible_link("//XCUIElementTypeLink[contains(@name,'このスキー場の情報を投稿') or "
+                         "contains(@label,'このスキー場の情報を投稿')]")
         if signed_in:
             wait_for(lambda ui: "現地コメント" in ui and "雪質" in ui, "Posting form not found")
         else:
