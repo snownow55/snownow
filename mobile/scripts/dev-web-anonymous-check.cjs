@@ -15,7 +15,9 @@ async function main() {
       const url = new URL(request.url());
       if (url.origin === preview) {
         // Check anonymous Auth without saving a sample report.
-        if (url.pathname === "/api/posts") return route.fulfill({ status: 503, json: {} });
+        if (url.pathname === "/api/posts" && request.method() === "POST") {
+          return route.fulfill({ status: 503, json: {} });
+        }
         const credential = process.env.DEV_WEB_VERCEL_BYPASS;
         if (credential) return route.continue({
           headers: { ...request.headers(), "x-vercel-protection-bypass": credential },
@@ -39,7 +41,8 @@ async function main() {
     await button.waitFor({ state: "visible", timeout: 12000 });
     const checkbox = page.frameLocator('iframe[title*="hCaptcha"]').first()
       .locator('[role="checkbox"]').first();
-    if (await checkbox.isVisible()) await checkbox.click();
+    await checkbox.waitFor({ state: "visible", timeout: 12000 });
+    await checkbox.click({ timeout: 5000 });
     try {
       await button.click({ timeout: 12000, trial: true });
     } catch {
