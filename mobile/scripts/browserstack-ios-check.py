@@ -1,6 +1,7 @@
 """Manual BrowserStack inventory and guarded iOS device smoke."""
 import base64
 import json
+from io import BytesIO
 import os
 from pathlib import Path
 import re
@@ -289,7 +290,7 @@ def release_checks(endpoint):
             except urllib.error.HTTPError as error:
                 raise RuntimeError(f"Native {command} command failed (HTTP {error.code})") from None
 
-        def tap_visible_text(pattern, tries=6):
+        def tap_visible_text(pattern, tries=6, accent_button=False):
             try:
                 window = request(endpoint + "/window/rect")["value"]
             except urllib.error.HTTPError as error:
@@ -307,6 +308,26 @@ def release_checks(endpoint):
                 if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
                     raise RuntimeError("BrowserStack screenshot format not supported")
                 pixels_w, pixels_h = struct.unpack(">II", raw[16:24])
+                if accent_button:
+                    from PIL import Image
+                    frame = Image.open(BytesIO(raw)).convert("RGB").resize((w, h))
+                    groups = []
+                    for y in range(65, h - 30):
+                        xs = [x for x in range(w) if all(abs(a - b) < 15
+                              for a, b in zip(frame.getpixel((x, y)), (185, 71, 19)))]
+                        if len(xs) < w * .52 or xs[-1] - xs[0] - len(xs) > w * .16:
+                            continue
+                        if not groups or groups[-1][-1][0] != y - 1:
+                            groups.append([])
+                        groups[-1].append((y, xs[0], xs[-1]))
+                    buttons = [group for group in groups if 20 <= len(group) <= 90]
+                    if len(buttons) == 1:
+                        y, left, right = buttons[0][len(buttons[0]) // 2]
+                        pointer(((left + right) // 2, y))
+                        return
+                    pointer((int(w * .51), int(h * .82)), (int(w * .51), int(h * .31)))
+                    time.sleep(.4)
+                    continue
                 result = subprocess.run(["tesseract", "stdin", "stdout", "-l", "jpn+eng", "--psm", "11", "tsv"],
                                         input=raw, capture_output=True, timeout=10, check=True)
                 lines = {}
@@ -350,10 +371,11 @@ def release_checks(endpoint):
             print("Screenshot-derived resort link coordinate tapped")
             wait_for(lambda ui: "最新投稿" in ui and "札幌国際" in ui, "Visual tap did not reach resort detail")
             print("PASS: resort detail reached with a screenshot-derived touch coordinate")
-            tap_visible_text(r"このスキー場の情報を投稿|情報を投稿")
+            tap_visible_text(r"このスキー場の情報を投稿|情報を投稿", accent_button=True)
+            print("Tapped the full-width accent button on the signed-out resort detail")
         wait_for(lambda ui: "投稿にはログインが必要です" in ui, "Visual tap did not reach the posting gate")
         print("PASS: resort post link reached the signed-out posting gate")
-        tap_visible_text(r"^ログイン$", tries=2)
+        tap_visible_text(r"^ログイン$", tries=3, accent_button=True)
         wait_for(lambda ui: "XCUIElementTypeSecureTextField" in ui, "Posting login form was not shown")
         login(open_form=False)
         wait_for(lambda ui: "現地コメント" in ui and "雪質" in ui, "Posting form did not render after login")

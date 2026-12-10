@@ -77,7 +77,7 @@ jobs:
         if: inputs.release_smoke && (inputs.navigation_only || inputs.visual) && inputs.run_device
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-jpn
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-jpn python3-pil
       - name: Install existing Playwright runner
         if: inputs.web_member
         run: |
