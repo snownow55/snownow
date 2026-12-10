@@ -53,6 +53,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-jpn
+      - name: Prepare OCR for signed-out screenshots
+        if: inputs.release_smoke && inputs.navigation_only && inputs.run_device
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-jpn
       - name: Check plan and find the uploaded iOS build
         env:
           BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
@@ -65,6 +70,6 @@ jobs:
           RUN_IOS_DEVICE: ${{ inputs.run_device }}
           RELEASE_IOS_SMOKE: ${{ inputs.release_smoke }}
           RELEASE_IOS_NAVIGATION_ONLY: ${{ inputs.navigation_only }}
-          IOS_TEST_EMAIL: ${{ secrets.IOS_TEST_EMAIL || secrets.PROD_TEST_EMAIL }}
-          IOS_TEST_PASSWORD: ${{ secrets.IOS_TEST_PASSWORD || secrets.PROD_TEST_PASSWORD }}
+          IOS_TEST_EMAIL: ${{ !inputs.navigation_only && (secrets.IOS_TEST_EMAIL || secrets.PROD_TEST_EMAIL) || '' }}
+          IOS_TEST_PASSWORD: ${{ !inputs.navigation_only && (secrets.IOS_TEST_PASSWORD || secrets.PROD_TEST_PASSWORD) || '' }}
         run: python3 mobile/scripts/browserstack-ios-check.py

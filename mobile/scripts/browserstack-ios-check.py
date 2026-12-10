@@ -160,12 +160,32 @@ def release_checks(endpoint):
         request(element(endpoint, xpath) + "/value", "POST", {"text": value})
 
     failures = []
+    guest = os.getenv("RELEASE_IOS_NAVIGATION_ONLY") == "true"
+
+    def inspect_public_screen():
+        ui = source()
+        if not guest or "ログアウト" in ui or "ログイン中" in ui or re.search(r"[\w.+-]+@[\w-]+\.[A-Za-z]{2,}", ui):
+            return
+        raw = request(endpoint + "/screenshot")["value"]
+        result = subprocess.run(
+            ["tesseract", "stdin", "stdout", "-l", "jpn+eng", "--psm", "11"],
+            input=base64.b64decode(raw), capture_output=True, timeout=10, check=True,
+        )
+        visual = re.sub(r"\s+", "", result.stdout.decode(errors="replace"))
+        for marker in ("札幌国際", "全エリアのスキー場", "最新投稿", "スキー場一覧",
+                       "コンディションを見る", "報を投稿", "ログインが必要", "現地コメント"):
+            print(f"Public screen marker {marker}: accessibility={marker in ui}; screenshot_ocr={marker in visual}")
 
     def verify(label, check):
         try:
             check()
         except (RuntimeError, urllib.error.URLError, KeyError):
             print(f"NOT VERIFIED: {label}")
+            if guest:
+                try:
+                    inspect_public_screen()
+                except (subprocess.SubprocessError, urllib.error.URLError, KeyError, ValueError):
+                    print("Public screenshot diagnostics unavailable")
             failures.append(label)
         else:
             print(f"PASS: {label}")
@@ -189,7 +209,7 @@ def release_checks(endpoint):
 
     email, password = os.getenv("IOS_TEST_EMAIL"), os.getenv("IOS_TEST_PASSWORD")
     signed_in = False
-    if os.getenv("RELEASE_IOS_NAVIGATION_ONLY") == "true":
+    if guest:
         pass
     elif email and password:
         verify("existing test account login", login)
@@ -213,19 +233,56 @@ def release_checks(endpoint):
         enter(field, resort)
         wait_for(lambda ui: f'value="{resort}"' in ui and "検索をクリア" in ui
                  and resort in ui and "キロロスノーワールド" not in ui, "Filtered Japanese search not observed")
-    if os.getenv("RELEASE_IOS_NAVIGATION_ONLY") == "true":
-        search()
-    else:
+    if not guest:
         verify("Japanese text entry and search filtering (direct input)", search)
+
+    def japanese_ime():
+        field = "//*[@type='XCUIElementTypeSearchField' or @placeholderValue='スキー場名・読み仮名']"
+        tap(field)
+        keyboard = "//XCUIElementTypeKeyboard"
+        try:
+            globe = element(endpoint, keyboard + "//*[contains(@name,'Next keyboard') or contains(@label,'Next keyboard') or contains(@label,'次のキーボード')]")
+            request(endpoint + "/execute/sync", "POST", {"script": "mobile: touchAndHold",
+                    "args": [{"elementId": globe.rsplit("/", 1)[1], "duration": 1}]})
+            tap("//*[(@name='日本語かな' or @label='日本語かな' or contains(@name,'Japanese Kana') or contains(@label,'Japanese Kana'))]")
+        except (KeyError, urllib.error.URLError):
+            pass
+        try:
+            tap(keyboard + "//*[@name='あ' or @label='あ']")
+        except (KeyError, urllib.error.URLError):
+            print("Japanese kana key was not exposed by the device keyboard")
+            raise RuntimeError("Japanese kana keyboard not available through Appium") from None
+        candidate = "//*[(@name='亜' or @label='亜' or @name='阿' or @label='阿')]"
+        tap(candidate)
+        wait_for(lambda ui: bool(re.search(r'value="[亜阿]"', ui)), "Japanese conversion candidate not committed")
+
+    if guest:
+        verify("Japanese IME kana to kanji conversion", japanese_ime)
+        try:
+            tap(named("検索をクリア"))
+        except (urllib.error.URLError, KeyError):
+            pass
+        search()
 
     def detail():
         try:
             request(endpoint + "/execute/sync", "POST", {"script": "mobile: hideKeyboard", "args": [{}]})
         except urllib.error.HTTPError:
             pass
-        tap("//*[contains(@name,'今のゲレンデコンディションを見る') or "
-            "contains(@label,'今のゲレンデコンディションを見る') or "
-            "contains(@name,'詳細を見る') or contains(@label,'詳細を見る')]")
+        locator = "//*[contains(@name,'今のゲレンデコンディションを見る') or " \
+            "contains(@label,'今のゲレンデコンディションを見る') or " \
+            "contains(@name,'詳細を見る') or contains(@label,'詳細を見る')]"
+        try:
+            button = element(endpoint, locator.replace("//*[", "//XCUIElementTypeLink[", 1))
+        except (KeyError, urllib.error.HTTPError):
+            button = element(endpoint, locator)
+        if guest:
+            try:
+                request(endpoint + "/execute/sync", "POST", {"script": "mobile: scrollToElement",
+                        "args": [{"elementId": button.rsplit("/", 1)[1]}]})
+            except urllib.error.HTTPError:
+                pass
+        request(button + "/click", "POST", {})
         wait_for(lambda ui: "最新投稿" in ui and resort in ui, "Resort details not found")
     verify("resort detail", detail)
 
