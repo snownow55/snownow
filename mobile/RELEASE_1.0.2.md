@@ -3,7 +3,7 @@
 ## リリース対象と必須条件
 
 - 開発用IPA・配布用IPAとも、`release/ios-1.0.2-integrated` の同じ確認済みコミットを対象とする。
-- TestFlightの旧1.0.2（ビルド6）は審査に選択しない。次候補はApp Store Connectの全バージョンの履歴から決まる新しいビルド番号を使用する。
+- TestFlightの旧1.0.2（ビルド6）は審査に選択しない。次候補はApp Store Connectの全バージョンの履歴から決まる新しいビルド番号を使用する。開発用のアップロード処理完了後に配布用を起動し、採番競合を避ける。
 - 5項目の確認結果を同じリリース候補にひも付ける。確認済みの一般的な回帰テストは、対象箇所に差分がある場合に絞って再実施する。
 
 | 必須要件 | 合格条件 |
@@ -17,15 +17,15 @@
 ## 今回のiPhone実機テスト
 
 - VercelのSecret登録とWebの自動検証は省略。開発IPAの投稿は認証済みユーザーの権限で既存の snownow-dev RPC を呼ぶ。匿名認証とhCaptcha検証、投稿制限と所有者確認は同じ開発DBで行う。配布IPAは通常の本番投稿APIを引き続き使う。
-- iPhoneのUDIDをAd Hocプロファイルに含める。未登録の場合だけ、既存CodemagicのTest devicesから登録するか、Apple DeveloperのDevicesで同じチームに登録する。既存の配布証明書と、該当端末を含む `jp.snowviking.app` のAd Hocプロファイルを使う。
-- 開発ワークフローが完了したら、登録したiPhoneでCodemagicのArtifactsのインストールリンクを開く。ホーム画面の名前は「SNOW VIKING DEV」。既存版と同じBundle IDのため、同じ端末では既存版を置き換える場合がある。開発と本番の認証はSupabaseプロジェクト別に保存する。既存版を残したい場合は別の登録済み端末を使う。
+- 開発用IPAは既存の署名・Bundle IDを使い、Xcodeの TestFlight Internal Only でエクスポートする。Codemagicが内部TestFlightへアップロードする。端末登録は不要。既存の内部グループに自動配信されない場合だけ、App Store ConnectのTestFlightで当該ビルドを追加する。ビルド番号の横に Internal と表示されることを確認する。
+- ホーム画面名は「SNOW VIKING DEV」。同じBundle IDのため、TestFlightで入れると同一端末の既存アプリを置き換える場合がある。開発と本番の認証はSupabaseプロジェクト別に保存する。
 - 開発アプリで匿名投稿し、完了後に登録なしで一覧・詳細に戻る。テスト用コメントは識別できる文字列にし、匿名のまま削除するときはアプリ内の自分の投稿から行う。会員でいいねの追加・取消を試すために残す場合は、投稿の識別子を控えて検証後に開発DBからその投稿だけを片付ける。会員のマイページ・いいね、日本語キーボードでの検索も同じ開発IPAで確認する。
 
 ## Codemagic
 
 | 成果物 | ワークフロー | 構成 | 実行上限 |
 | --- | --- | --- | --- |
-| 開発用IPA | `ios-auth-e2e` | 既存の `snowviking-ios-auth-dev` に開発Supabaseの公開キーと開発hCaptchaの公開サイトキー。統合ブランチ上で開発ref・URL・Previewを固定し、登録端末向けAd Hoc署名でArtifactsへ保存 | 20分 |
+| 開発用IPA | `ios-auth-e2e` | 既存の `snowviking-ios-auth-dev` に開発Supabaseの公開キーと開発hCaptchaの公開サイトキー。統合ブランチ上で開発ref・URL・Previewを固定し、App Store署名かつInternal Onlyで内部TestFlightへ配信 | 20分 |
 | 配布用IPA | `ios-testflight` | 既存の `snowviking-ios`、本番の公開キーとサイトキー、App Store Connect署名連携 `SNOW_VIKING` を再利用。TestFlightまで | 60分 |
 
 - どちらもMac mini M2。公式料金では個人枠は月500分。実際のアプリ所有アカウントのプラン・残量は **Billing / Usage** で確認する。両方1回ずつのビルド上限は計80分。開始前にこの残量と追加課金が発生しないことを確認し、決済手段の追加やプラン変更は行わない。
@@ -41,7 +41,7 @@
 
 ## 承認後の順序
 
-1. Codemagicの開発グループとAd Hoc端末を確認して開発IPAを作り、実機で5項目を通す。テスト投稿の消去、ログインへの回帰、一日内の公開投稿に対するいいねの取消を確認する。
+1. Codemagicの開発グループと無料枠を確認して開発IPAを作り、実機で5項目を通す。テスト投稿の消去、ログインへの回帰、一日内の公開投稿に対するいいねの取消を確認する。
 2. 実機で合格した同じSHAを配布ビルドに選ぶ。配布前に本番のネイティブ投稿APIが対応していることをOPTIONSで照合する。開発用と配布用のhCaptchaサイトキー・Supabase refを照合する。
 3. 本番用は既存Codemagic `ios-testflight` を手動実行する。App Store Connectの全バージョンの履歴から次のビルド番号が付く。公開用IPAをTestFlightで1回確認し、プロジェクト・サイトキー・署名済みIPAの依存関係と輸出コンプライアンスを照合する。提出は別承認。
 4. 公開より先に本番SupabaseのCAPTCHAを有効にすると、トークン未対応の1.0.1の認証に影響する。Web・新iOSが利用可能になってから、旧版利用者の更新方針を決める。旧版の利用を維持する必要がある間は本番CAPTCHA・匿名認証とも保留する。

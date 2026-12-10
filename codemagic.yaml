@@ -64,6 +64,7 @@ workflows:
       groups:
         - snowviking-ios-auth-dev
       vars:
+        APP_STORE_APPLE_ID: "6838755262"
         VITE_AUTH_E2E_DEV: "true"
         VITE_SUPABASE_PROJECT_REF: viidjrhaoxcvunbfdbni
         VITE_SUPABASE_URL: https://viidjrhaoxcvunbfdbni.supabase.co
@@ -71,7 +72,7 @@ workflows:
       node: 22
       xcode: latest
       ios_signing:
-        distribution_type: ad_hoc
+        distribution_type: app_store
         bundle_identifier: jp.snowviking.app
     scripts:
       - name: Verify development project and public keys
@@ -83,13 +84,42 @@ workflows:
           npm run ios:prepare --prefix mobile
       - name: Label the development app on the device
         script: /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName SNOW VIKING DEV' mobile/ios/App/App/Info.plist
-      - name: Apply Ad Hoc signing profile with registered test devices
+      - name: Set build number from App Store Connect history
+        script: |
+          set -eu
+          latest_build=$(app-store-connect get-latest-build-number "$APP_STORE_APPLE_ID" --platform IOS --all-versions)
+          case "$latest_build" in
+            ''|*[!0-9]*) echo "App Store Connect did not return an integer build number." >&2; exit 1 ;;
+          esac
+          if [ "$latest_build" -lt 4 ]; then
+            echo "App Store Connect history is missing the previously uploaded iOS build 4." >&2
+            exit 1
+          fi
+          next_build=$((latest_build + 1))
+          cd "$CM_BUILD_DIR/mobile/ios/App"
+          agvtool new-version -all "$next_build"
+      - name: Apply existing signing profiles
         script: xcode-project use-profiles
-      - name: Build development-only IPA
-        script: xcode-project build-ipa --project "$CM_BUILD_DIR/mobile/ios/App/App.xcodeproj" --scheme App
+      - name: Archive and export as TestFlight Internal Only
+        script: |
+          set -eu
+          if ! xcodebuild -help 2>&1 | grep -F 'testFlightInternalTestingOnly' >/dev/null; then
+            echo "Selected Xcode does not support TestFlight Internal Only."
+            exit 1
+          fi
+          options="$HOME/export_options.plist"
+          /usr/libexec/PlistBuddy -c 'Add :testFlightInternalTestingOnly bool true' "$options"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :testFlightInternalTestingOnly' "$options")" = true
+          xcodebuild archive -project mobile/ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath build/ios/SnowDev.xcarchive
+          xcodebuild -exportArchive -archivePath build/ios/SnowDev.xcarchive -exportOptionsPlist "$options" -exportPath build/ios/ipa
       - name: Verify signed IPA targets development Auth
         script: |
           set -eu
           python3 mobile/scripts/check-auth-e2e-ipa.py build/ios/ipa/*.ipa
     artifacts:
       - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false
