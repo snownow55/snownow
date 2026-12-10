@@ -134,6 +134,10 @@ def check_challenge(endpoint):
     raise RuntimeError("Return to sign-in after CAPTCHA cancellation was not verified")
 
 
+class DeviceDeadline(BaseException):
+    pass
+
+
 def release_checks(endpoint):
     def source():
         return request(endpoint + "/source")["value"]
@@ -185,7 +189,9 @@ def release_checks(endpoint):
 
     email, password = os.getenv("IOS_TEST_EMAIL"), os.getenv("IOS_TEST_PASSWORD")
     signed_in = False
-    if email and password:
+    if os.getenv("RELEASE_IOS_NAVIGATION_ONLY") == "true":
+        pass
+    elif email and password:
         verify("existing test account login", login)
         if not failures:
             verify("logout", logout)
@@ -197,8 +203,9 @@ def release_checks(endpoint):
         print("SKIP: existing account login, logout, re-login and restart persistence (test account secrets unavailable)")
 
     resort = "札幌国際"
-    verify("resort list", lambda: wait_for(
-        lambda ui: "全エリアのスキー場" in ui and resort in ui, "Resort list not found", 18))
+    if os.getenv("RELEASE_IOS_NAVIGATION_ONLY") != "true":
+        verify("resort list", lambda: wait_for(
+            lambda ui: "全エリアのスキー場" in ui and resort in ui, "Resort list not found", 18))
 
     def search():
         field = "//*[@type='XCUIElementTypeSearchField' or @placeholderValue='スキー場名・読み仮名']"
@@ -206,11 +213,19 @@ def release_checks(endpoint):
         enter(field, resort)
         wait_for(lambda ui: f'value="{resort}"' in ui and "検索をクリア" in ui
                  and resort in ui and "キロロスノーワールド" not in ui, "Filtered Japanese search not observed")
-    verify("Japanese text entry and search filtering (direct input)", search)
+    if os.getenv("RELEASE_IOS_NAVIGATION_ONLY") == "true":
+        search()
+    else:
+        verify("Japanese text entry and search filtering (direct input)", search)
 
     def detail():
-        tap("//*[(@type='XCUIElementTypeLink' or @type='XCUIElementTypeButton') and "
-            "(contains(@name,'詳細を見る') or contains(@label,'詳細を見る'))][1]")
+        try:
+            request(endpoint + "/execute/sync", "POST", {"script": "mobile: hideKeyboard", "args": [{}]})
+        except urllib.error.HTTPError:
+            pass
+        tap("//*[contains(@name,'今のゲレンデコンディションを見る') or "
+            "contains(@label,'今のゲレンデコンディションを見る') or "
+            "contains(@name,'詳細を見る') or contains(@label,'詳細を見る')]")
         wait_for(lambda ui: "最新投稿" in ui and resort in ui, "Resort details not found")
     verify("resort detail", detail)
 
@@ -405,7 +420,7 @@ def inspect_session(app_url):
 
 
 def deadline_reached(*_):
-    raise RuntimeError("Device test reached its 130-second deadline")
+    raise DeviceDeadline("Device test reached its 130-second deadline")
 
 
 def main():
@@ -470,7 +485,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (urllib.error.URLError, RuntimeError, ValueError, KeyError) as error:
+    except (urllib.error.URLError, RuntimeError, DeviceDeadline, ValueError, KeyError) as error:
         # Never print HTTP bodies, request headers or an Authorization URL.
-        print(f"Stopped safely: {error if isinstance(error, RuntimeError) else type(error).__name__}", file=sys.stderr)
+        print(f"Stopped safely: {error if isinstance(error, (RuntimeError, DeviceDeadline)) else type(error).__name__}", file=sys.stderr)
         sys.exit(1)
