@@ -7,6 +7,14 @@ on:
         description: Exact BrowserStack App Automate app URL
         type: string
         required: true
+      reported_build_6:
+        description: Operator verified the uploaded IPA is build 6 when the API omits the build number
+        type: boolean
+        default: false
+      confirmed_free_minutes:
+        description: Operator-confirmed free minutes on a plan with no paid subscription (0 if unconfirmed)
+        type: number
+        default: 0
       run_device:
         description: Run the device smoke after quota and build checks
         type: boolean
@@ -33,5 +41,7 @@ jobs:
           BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
           BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
           EXPECTED_IOS_APP_URL: ${{ inputs.app_url }}
+          REPORTED_BUILD_6: ${{ inputs.reported_build_6 }}
+          CONFIRMED_FREE_MINUTES: ${{ inputs.confirmed_free_minutes }}
           RUN_IOS_DEVICE: ${{ inputs.run_device }}
         run: python3 mobile/scripts/browserstack-ios-check.py

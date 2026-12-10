@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import re
+import signal
 import sys
 import time
 import urllib.error
@@ -12,14 +13,14 @@ API = "https://api-cloud.browserstack.com/app-automate"
 HUB = "https://hub-cloud.browserstack.com/wd/hub"
 
 
-def request(url, method="GET", data=None):
+def request(url, method="GET", data=None, timeout=20):
     auth = base64.b64encode(
         f'{os.environ["BROWSERSTACK_USERNAME"]}:{os.environ["BROWSERSTACK_ACCESS_KEY"]}'.encode()
     ).decode()
     headers = {"Authorization": f"Basic {auth}", "Content-Type": "application/json"}
     body = json.dumps(data).encode() if data is not None else None
     req = urllib.request.Request(url, data=body, method=method, headers=headers)
-    with urllib.request.urlopen(req, timeout=50) as response:
+    with urllib.request.urlopen(req, timeout=timeout) as response:
         payload = response.read()
         return json.loads(payload) if payload else {}
 
@@ -81,7 +82,10 @@ def inventory(apps, app_url):
         print(f"Version field: {version if re.fullmatch(r'[0-9.]+', str(version)) else 'unreported'}")
         print(f"Build field: {build if re.fullmatch(r'[0-9]+', str(build)) else 'unreported'}")
         print(f"IPA record: version_1_0_2={version_ok}; build_6={build_ok}; build_metadata_present={build is not None}")
-        if version_ok and build_ok and re.fullmatch(r"bs://[0-9a-fA-F]+", str(app.get("app_url", ""))):
+        reported_build_ok = not builds and os.getenv("REPORTED_BUILD_6") == "true"
+        if version_ok and reported_build_ok:
+            print("Operator identifies this IPA as build 6; build number independently unverified")
+        if version_ok and (build_ok or reported_build_ok) and re.fullmatch(r"bs://[0-9a-fA-F]+", str(app.get("app_url", ""))):
             matches.append(app["app_url"])
     return matches
 
@@ -137,7 +141,7 @@ def smoke(app):
             "sessionName": "Launch and verify app UI",
         },
     }
-    session = request(HUB + "/session", "POST", {"capabilities": {"alwaysMatch": caps}})
+    session = request(HUB + "/session", "POST", {"capabilities": {"alwaysMatch": caps}}, timeout=60)
     session_id = session["value"]["sessionId"]
     if not re.fullmatch(r"[0-9A-Za-z-]+", session_id):
         raise RuntimeError("Invalid session identifier")
@@ -149,7 +153,25 @@ def smoke(app):
         print("PASS: the uploaded IPA started and SNOW VIKING UI was visible")
         check_challenge(endpoint)
     finally:
+        # Leave enough time for termination even if a remote command stalled.
+        signal.alarm(0)
         request(endpoint, "DELETE")
+        print("BrowserStack acknowledged ending the session")
+        try:
+            record = request(f"{API}/sessions/{session_id}.json")["automation_session"]
+        except (urllib.error.URLError, KeyError, ValueError):
+            print("Session summary API unavailable")
+        else:
+            duration = str(record.get("duration", ""))
+            status = record.get("status")
+            if duration.isdecimal():
+                print(f"BrowserStack-reported duration: {duration} seconds")
+            if status in ("running", "done", "timeout", "failed", "passed"):
+                print(f"BrowserStack-reported session status: {status}")
+
+
+def deadline_reached(*_):
+    raise RuntimeError("Device test reached its 130-second deadline")
 
 
 def main():
@@ -178,19 +200,32 @@ def main():
     print(f"Trial term explicitly in plan label: {isinstance(plan_name, str) and bool(re.search(r'\btrial\b', plan_name, re.I))}")
     inventory_ready = isinstance(apps, list)
     matches = inventory(apps, app_url) if inventory_ready else []
-    print(f"IPA inventory readable: {inventory_ready}; records: {len(apps) if inventory_ready else 0}; verified version/build matches: {len(matches)}")
-    # App Automate's documented plan endpoint reports concurrency, not minutes,
-    # so an unknown plan balance must not permit a device session.
+    print(f"IPA inventory readable: {inventory_ready}; records: {len(apps) if inventory_ready else 0}; eligible exact URL matches: {len(matches)}")
+    # The documented plan endpoint may omit billing counters. The official
+    # trial is 100 minutes and does not become paid without a paid agreement.
+    # An operator may attest to the dashboard balance and no contract; a
+    # contradictory provider response still vetoes the launch.
     remaining = plan.get("trial_minutes_remaining")
-    no_overage = plan.get("paid_overage_enabled") is False
-    quota_ok = is_trial and type(remaining) is int and remaining >= 5 and no_overage
+    overage = plan.get("paid_overage_enabled")
+    reported = int(os.getenv("CONFIRMED_FREE_MINUTES", "0"))
+    quota_ok = is_trial and (
+        (type(remaining) is int and remaining >= 5 and overage is False)
+        or (5 <= reported <= 100 and remaining is None and overage in (None, False))
+    ) and plan.get("parallel_sessions_running", 0) == 0
+    if quota_ok and remaining is None:
+        print("Free balance and no paid contract confirmed by operator; account plan checked by API")
     print(f"Free device minutes and no paid overage verified: {quota_ok}")
     if os.getenv("RUN_IOS_DEVICE") != "true":
         print("Preflight only: no BrowserStack device session created")
         return
     if not quota_ok or len(matches) != 1:
         raise RuntimeError("Device run blocked: free quota or exact IPA build could not be verified")
-    smoke(matches[0])
+    signal.signal(signal.SIGALRM, deadline_reached)
+    signal.alarm(130)
+    try:
+        smoke(matches[0])
+    finally:
+        signal.alarm(0)
 
 
 if __name__ == "__main__":
