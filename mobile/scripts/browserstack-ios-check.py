@@ -424,26 +424,40 @@ def release_checks(endpoint):
                   }.items()}))
             raise
         print("PASS: morning conditions and downloaded resort list rendered")
-        tap("//*[(@type='XCUIElementTypeButton' or @name='tab-live') and "
-            "(contains(@name,'ゲレンデの今') or contains(@label,'ゲレンデの今') or "
-            "contains(@name,'Live conditions') or contains(@label,'Live conditions') or @name='tab-live')]")
-        wait_for(lambda ui: re.search(r"最新投稿順|Latest reports|ユーザー現地投稿（無料公開）|User reports \(free access\)", ui, re.I),
-                 "Live conditions view not observed", 12)
-        print("PASS: live conditions view rendered")
-        tap(localized("投稿", "Post"))
-        wait_for(lambda ui: re.search(r"現在、匿名投稿を利用できません|Anonymous posting is (?:currently )?unavailable", ui, re.I),
-                 "Production signed-out posting state not observed", 16)
-        print("PASS: signed-out posting is disabled, consistent with production Auth")
-        tap(localized("ログイン", "Sign in"))
-        enter("//XCUIElementTypeTextField", email)
-        enter("//XCUIElementTypeSecureTextField", password)
-        tap("//XCUIElementTypeButton[@name='ログイン' or @label='ログイン']")
-        wait_for(lambda ui: "XCUIElementTypeSecureTextField" not in ui and re.search(r"マイページ|My page", ui, re.I),
-                 "Return from the member login screen not observed", 20)
-        tap(localized("マイページ", "My page"))
-        wait_for(lambda ui: re.search(r"自分の投稿履歴|My reports", ui, re.I)
-                 and re.search(r"ログアウト|Sign out", ui, re.I), "Signed-in member page not observed", 18)
-        print("PASS: production test member signed in and My Page rendered")
+        def guest_gate():
+            tap(localized("投稿", "Post"))
+            wait_for(lambda ui: re.search(r"現在、匿名投稿を利用できません|Anonymous posting is (?:currently )?unavailable", ui, re.I),
+                     "Production signed-out posting state not observed", 12)
+        verify("signed-out posting unavailable in the production configuration", guest_gate)
+
+        def member_check():
+            tap(localized("ログイン", "Sign in"))
+            enter("//XCUIElementTypeTextField", email)
+            enter("//XCUIElementTypeSecureTextField", password)
+            tap("//XCUIElementTypeButton[@name='ログイン' or @label='ログイン']")
+            wait_for(lambda ui: "XCUIElementTypeSecureTextField" not in ui and re.search(r"マイページ|My page", ui, re.I),
+                     "Return from the member login screen not observed", 14)
+            print("PASS: production test member login completed")
+            tap(localized("マイページ", "My page"))
+            wait_for(lambda ui: re.search(r"自分の投稿履歴|My reports", ui, re.I)
+                     and re.search(r"ログアウト|Sign out", ui, re.I), "Signed-in member page not observed", 12)
+        verify("signed-in My Page and report history", member_check)
+
+        def live_check():
+            tap(localized("ホーム", "Home"))
+            live_tab = "//*[starts-with(@name,'ゲレンデの今') or starts-with(@label,'ゲレンデの今') or " \
+                       "starts-with(@name,'Live conditions') or starts-with(@label,'Live conditions') or @name='tab-live']"
+            try:
+                tap(live_tab)
+            except (KeyError, urllib.error.HTTPError):
+                window = request(endpoint + "/window/rect")["value"]
+                request(endpoint + "/execute/sync", "POST", {"script": "mobile: tap",
+                        "args": [{"x": int(window["width"] * .73), "y": 154}]})
+            wait_for(lambda ui: re.search(r"最新投稿順|Latest reports|ユーザー現地投稿（無料公開）|User reports \(free access\)", ui, re.I),
+                     "Live conditions view not observed", 10)
+        verify("live conditions view", live_check)
+        if failures:
+            raise RuntimeError("One or more production screens could not be verified")
         return
 
     signed_in = False
