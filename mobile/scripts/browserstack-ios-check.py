@@ -71,7 +71,10 @@ def inventory(apps, app_url):
         version = app.get("app_version")
         # Only explicit build metadata is accepted. The App Automate list
         # contract documents app_version, but does not guarantee a build field.
-        builds = [str(app[key]) for key in ("app_build_number", "build_number", "app_build") if app.get(key) is not None]
+        build_fields = ("app_build_number", "build_number", "app_build", "bundle_version", "app_build_version", "build_version", "CFBundleVersion")
+        records = [app] + [value for key, value in app.items() if key in ("metadata", "app_metadata", "app_info") and isinstance(value, dict)]
+        builds = [str(record[key]) for record in records for key in build_fields if record.get(key) is not None]
+        print("IPA build metadata keys present:", ",".join(key for key in build_fields if any(key in record for record in records)) or "none")
         build = builds[0] if builds else None
         version_ok = version == "1.0.2"
         build_ok = bool(builds) and all(value == "6" for value in builds)
@@ -172,6 +175,7 @@ def main():
         print(f"Plan {label} evidence field present: {key in plan}")
     is_trial = isinstance(plan_name, str) and bool(re.search(r"\b(trial|free)\b", plan_name, re.I))
     print(f"App Automate plan API reachable; free_or_trial_label={is_trial}")
+    print(f"Trial term explicitly in plan label: {isinstance(plan_name, str) and bool(re.search(r'\btrial\b', plan_name, re.I))}")
     inventory_ready = isinstance(apps, list)
     matches = inventory(apps, app_url) if inventory_ready else []
     print(f"IPA inventory readable: {inventory_ready}; records: {len(apps) if inventory_ready else 0}; verified version/build matches: {len(matches)}")
