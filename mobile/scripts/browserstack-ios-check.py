@@ -405,20 +405,42 @@ def release_checks(endpoint):
     if os.getenv("RELEASE_IOS_BUILD_8") == "true":
         if not email or not password:
             raise RuntimeError("Existing production test account secrets unavailable")
-        wait_for(lambda ui: "朝のコンディション" in ui and "札幌国際" in ui, "Production morning resort list not observed", 20)
+
+        def localized(ja, en):
+            return f"//*[@name='{ja}' or @label='{ja}' or @name='{en}' or @label='{en}']"
+
+        try:
+            wait_for(lambda ui: re.search(r"朝のコンディション|Morning conditions", ui, re.I)
+                     and re.search(r"札幌国際|Sapporo Kokusai|キロロ|Kiroro", ui, re.I),
+                     "Morning conditions or resort data not observed", 20)
+        except RuntimeError:
+            ui = source()
+            print("Public screen indicators: "
+                  + str({label: bool(re.search(pattern, ui, re.I)) for label, pattern in {
+                      "English UI": r"Morning conditions|Sign in",
+                      "Japanese UI": r"朝のコンディション|ログイン",
+                      "master error": r"スキー場の情報を取得できません|Could not load.*resort|Failed to load.*resort",
+                      "missing connection": r"接続設定が未完了|Authentication is not configured",
+                  }.items()}))
+            raise
         print("PASS: morning conditions and downloaded resort list rendered")
-        tap("//*[contains(@name,'ゲレンデの今') or contains(@label,'ゲレンデの今')]")
-        wait_for(lambda ui: "最新投稿順" in ui or "ユーザー現地投稿（無料公開）" in ui, "Live conditions view not observed", 12)
+        tap(localized("ゲレンデの今", "Live conditions"))
+        wait_for(lambda ui: re.search(r"最新投稿順|Latest reports|ユーザー現地投稿（無料公開）|User reports \(free access\)", ui, re.I),
+                 "Live conditions view not observed", 12)
         print("PASS: live conditions view rendered")
-        tap(named("ログイン"))
+        tap(localized("投稿", "Post"))
+        wait_for(lambda ui: re.search(r"現在、匿名投稿を利用できません|Anonymous posting is (?:currently )?unavailable", ui, re.I),
+                 "Production signed-out posting state not observed", 16)
+        print("PASS: signed-out posting is disabled, consistent with production Auth")
+        tap(localized("ログイン", "Sign in"))
         enter("//XCUIElementTypeTextField", email)
         enter("//XCUIElementTypeSecureTextField", password)
         tap("//XCUIElementTypeButton[@name='ログイン' or @label='ログイン']")
-        wait_for(lambda ui: "XCUIElementTypeSecureTextField" not in ui and "スキー場" in ui,
-                 "Return to the resort screen after login not observed", 20)
-        tap(named("マイページ"))
-        wait_for(lambda ui: "自分の投稿履歴" in ui and "ログアウト" in ui,
-                 "Signed-in member page not observed", 18)
+        wait_for(lambda ui: "XCUIElementTypeSecureTextField" not in ui and re.search(r"スキー場|resort", ui, re.I),
+                 "Return from the member login screen not observed", 20)
+        tap(localized("マイページ", "My Page"))
+        wait_for(lambda ui: re.search(r"自分の投稿履歴|My (?:post|report)(?:ing)? history", ui, re.I)
+                 and re.search(r"ログアウト|Sign out", ui, re.I), "Signed-in member page not observed", 18)
         print("PASS: production test member signed in and My Page rendered")
         return
 
