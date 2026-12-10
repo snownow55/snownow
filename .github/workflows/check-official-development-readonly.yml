@@ -78,7 +78,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg tesseract-ocr tesseract-ocr-jpn
       - name: Prepare OCR for signed-out screenshots
-        if: inputs.release_smoke && (inputs.navigation_only || inputs.visual) && inputs.run_device
+        if: inputs.release_smoke && (inputs.navigation_only || inputs.visual || inputs.production_build_8) && inputs.run_device
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-jpn python3-pil

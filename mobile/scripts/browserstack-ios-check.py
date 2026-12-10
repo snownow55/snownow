@@ -403,27 +403,43 @@ def release_checks(endpoint):
         return
 
     if os.getenv("RELEASE_IOS_BUILD_8") == "true":
+        request(endpoint + "/execute/sync", "POST", {"script": "mobile: activateApp",
+                "args": [{"bundleId": "jp.snowviking.app"}]})
         if not email or not password:
             raise RuntimeError("Existing production test account secrets unavailable")
 
         def localized(ja, en):
             return f"//*[@name='{ja}' or @label='{ja}' or @name='{en}' or @label='{en}']"
 
-        try:
+        def morning():
             wait_for(lambda ui: re.search(r"朝のコンディション|Morning conditions", ui, re.I)
                      and re.search(r"札幌国際|Sapporo Kokusai|キロロ|Kiroro", ui, re.I),
-                     "Morning conditions or resort data not observed", 20)
-        except RuntimeError:
+                     "Morning conditions or resort data not observed", 13)
+        verify("morning conditions and downloaded resort list", morning)
+
+        def guest_diagnostics():
             ui = source()
-            print("Public screen indicators: "
-                  + str({label: bool(re.search(pattern, ui, re.I)) for label, pattern in {
-                      "English UI": r"Morning conditions|Sign in",
-                      "Japanese UI": r"朝のコンディション|ログイン",
-                      "master error": r"スキー場の情報を取得できません|Could not load.*resort|Failed to load.*resort",
-                      "missing connection": r"接続設定が未完了|Authentication is not configured",
-                  }.items()}))
-            raise
-        print("PASS: morning conditions and downloaded resort list rendered")
+            if ("XCUIElementTypeSecureTextField" in ui or "ログアウト" in ui or "Sign out" in ui
+                    or re.search(r"[\w.+-]+@[\w-]+\.[A-Za-z]{2,}", ui)):
+                return
+            screenshot = base64.b64decode(request(endpoint + "/screenshot")["value"])
+            result = subprocess.run(["tesseract", "stdin", "stdout", "-l", "jpn+eng", "--psm", "11"],
+                                    input=screenshot, capture_output=True, timeout=10, check=True)
+            screen = re.sub(r"\s+", "", result.stdout.decode(errors="replace"))
+            indicators = {"home": r"朝のコンディション|Morningconditions",
+                          "sign_in": r"ログイン|Signin", "post": r"投稿|Post",
+                          "missing_config": r"接続設定が未完了|Authenticationisnotconfigured",
+                          "empty": r"読み込み中|Loading", "launcher": r"Search|AppLibrary",
+                          "native_webview": r"XCUIElementTypeWebView"}
+            print("Signed-out UI diagnostic: " + str({name: bool(re.search(pattern, ui if name == "native_webview" else screen, re.I))
+                                                       for name, pattern in indicators.items()}))
+
+        if failures:
+            try:
+                guest_diagnostics()
+            except (subprocess.SubprocessError, urllib.error.HTTPError, KeyError, ValueError):
+                print("Signed-out screenshot could not be analyzed")
+
         def guest_gate():
             tap(localized("投稿", "Post"))
             wait_for(lambda ui: re.search(r"現在、匿名投稿を利用できません|Anonymous posting is (?:currently )?unavailable", ui, re.I),
@@ -576,6 +592,7 @@ def smoke(app):
         "appium:app": app,
         "appium:deviceName": "iPhone 15",
         "appium:newCommandTimeout": 30,
+        **({"appium:autoAcceptAlerts": True} if os.getenv("RELEASE_IOS_BUILD_8") == "true" else {}),
         "bstack:options": {
             "projectName": "SNOW VIKING",
             "buildName": "iOS 1.0.2 build 8" if os.getenv("RELEASE_IOS_BUILD_8") == "true" else "iOS 1.0.2 build 6",
