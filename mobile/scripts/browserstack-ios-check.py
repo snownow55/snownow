@@ -86,13 +86,14 @@ def inventory(apps, app_url):
         print("IPA build metadata keys present:", ",".join(key for key in build_fields if any(key in record for record in records)) or "none")
         build = builds[0] if builds else None
         version_ok = version == "1.0.2"
-        build_ok = bool(builds) and all(value == "6" for value in builds)
+        expected = "8" if os.getenv("RELEASE_IOS_BUILD_8") == "true" else "6"
+        build_ok = bool(builds) and all(value == expected for value in builds)
         print(f"Version field: {version if re.fullmatch(r'[0-9.]+', str(version)) else 'unreported'}")
         print(f"Build field: {build if re.fullmatch(r'[0-9]+', str(build)) else 'unreported'}")
-        print(f"IPA record: version_1_0_2={version_ok}; build_6={build_ok}; build_metadata_present={build is not None}")
-        reported_build_ok = not builds and os.getenv("REPORTED_BUILD_6") == "true"
+        print(f"IPA record: version_1_0_2={version_ok}; build_{expected}={build_ok}; build_metadata_present={build is not None}")
+        reported_build_ok = not builds and os.getenv("REPORTED_BUILD_8" if expected == "8" else "REPORTED_BUILD_6") == "true"
         if version_ok and reported_build_ok:
-            print("Operator identifies this IPA as build 6; build number independently unverified")
+            print(f"Operator identifies this IPA as build {expected}; build number independently unverified")
         if version_ok and (build_ok or reported_build_ok) and re.fullmatch(r"bs://[0-9a-fA-F]+", str(app.get("app_url", ""))):
             matches.append(app["app_url"])
     return matches
@@ -401,6 +402,26 @@ def release_checks(endpoint):
         print("PASS: signed-in posting form rendered on device; no report submitted")
         return
 
+    if os.getenv("RELEASE_IOS_BUILD_8") == "true":
+        if not email or not password:
+            raise RuntimeError("Existing production test account secrets unavailable")
+        wait_for(lambda ui: "朝のコンディション" in ui and "札幌国際" in ui, "Production morning resort list not observed", 20)
+        print("PASS: morning conditions and downloaded resort list rendered")
+        tap("//*[contains(@name,'ゲレンデの今') or contains(@label,'ゲレンデの今')]")
+        wait_for(lambda ui: "最新投稿順" in ui or "ユーザー現地投稿（無料公開）" in ui, "Live conditions view not observed", 12)
+        print("PASS: live conditions view rendered")
+        tap(named("ログイン"))
+        enter("//XCUIElementTypeTextField", email)
+        enter("//XCUIElementTypeSecureTextField", password)
+        tap("//XCUIElementTypeButton[@name='ログイン' or @label='ログイン']")
+        wait_for(lambda ui: "XCUIElementTypeSecureTextField" not in ui and "スキー場" in ui,
+                 "Return to the resort screen after login not observed", 20)
+        tap(named("マイページ"))
+        wait_for(lambda ui: "自分の投稿履歴" in ui and "ログアウト" in ui,
+                 "Signed-in member page not observed", 18)
+        print("PASS: production test member signed in and My Page rendered")
+        return
+
     signed_in = False
     if guest:
         pass
@@ -519,7 +540,7 @@ def smoke(app):
         "appium:newCommandTimeout": 30,
         "bstack:options": {
             "projectName": "SNOW VIKING",
-            "buildName": "iOS 1.0.2 build 6",
+            "buildName": "iOS 1.0.2 build 8" if os.getenv("RELEASE_IOS_BUILD_8") == "true" else "iOS 1.0.2 build 6",
             "sessionName": "Launch and verify app UI",
             **({"video": False, "debug": False, "networkLogs": False, "deviceLogs": False,
                 "appiumLogs": False, "maskCommands": "setValues,getValues,screenshot"}

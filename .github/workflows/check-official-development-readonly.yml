@@ -7,6 +7,10 @@ on:
         description: Exact BrowserStack App Automate app URL
         type: string
         required: true
+      production_build_8:
+        description: Test the uploaded production build 8 confirmed by the operator
+        type: boolean
+        default: false
       reported_build_6:
         description: Operator verified the uploaded IPA is build 6 when the API omits the build number
         type: boolean
@@ -95,6 +99,8 @@ jobs:
           BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
           BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
           EXPECTED_IOS_APP_URL: ${{ inputs.app_url }}
+          RELEASE_IOS_BUILD_8: ${{ inputs.production_build_8 }}
+          REPORTED_BUILD_8: ${{ inputs.production_build_8 }}
           REPORTED_BUILD_6: ${{ inputs.reported_build_6 }}
           CONFIRMED_FREE_MINUTES: ${{ inputs.confirmed_free_minutes }}
           ANALYZE_IOS_RECORDING: ${{ inputs.inspect_device_session && !inputs.release_smoke }}
