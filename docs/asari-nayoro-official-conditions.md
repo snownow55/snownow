@@ -67,3 +67,17 @@ node scripts/check-official-opening.ts
 - https://www.kamui-skilinks.com/news/2026-2027open/
 - https://www.kamui-skilinks.com/link-policy/
 - https://www.kamui-skilinks.com/robots.txt
+
+## サホロリゾートスキー場
+
+12月11日の調査では、スキー場トップに今季の営業予定期間が掲載されていた。12月11日を営業初日とする個別告知は、確認した公式ページでは見つからなかった。ゲレンデ情報の静的HTMLでは山麓・山頂の積雪・雪質と気温の表示枠が空欄。公式のJavaScriptが外部のyukiyamaサービスから表示用データを取得する構成を確認した。新雪量の専用表示、観測日時、情報更新時刻、日付付きの施設実測値は確認できなかった。ウェザーニュースの予報とライブカメラの24時間履歴は、施設の観測値として採用しない。11月20日の表示不具合告知には11月28日復旧の追記がある。
+
+過去の63施設台帳と現行の個人情報保護方針・著作権表示・robots.txtを照合した。確認した公式資料では施設実測値の自動取得・数値再表示を明示的に禁止する条項を確認できなかった。robots.txtの主な制限はWordPress管理用パス。公式HP側と外部配信元の取得・再表示条件はそれぞれ未確認で、配信元からの直接取得は行っていない。日付付きの公式データ経路と利用条件が確認できるまで、取得アダプターの追加と開発DBへの登録は保留する。
+
+12月12日07:00 JSTの既存チェックに追加。未発表の場合は07:30以降の既存枠で再確認し、当日有効値が確認できたら以降の再取得を省く。
+
+- https://sahoro-resort.com/winter/ski
+- https://sahoro-resort.com/winter/ski/course-info
+- https://sahoro-resort.com/info/22296
+- https://sahoro-resort.com/privacy-policy
+- https://sahoro-resort.com/robots.txt
