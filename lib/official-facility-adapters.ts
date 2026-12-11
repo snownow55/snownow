@@ -290,7 +290,7 @@ function nayoroPiyashiri(body: unknown, fetched: Date) {
   if (typeof body !== "string") throw new Error("Expected HTML");
   const today = japanDate(fetched);
   const missing = { status: "missing", observation_date: today };
-  if (fetched < new Date("2026-12-12T09:00:00+09:00")) return missing;
+  if (today < "2026-12-12") return missing;
   const clean = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi, "");
   const panel = /<h2\b[^>]*>\s*Condition\s*<\/h2>([\s\S]{0,5000}?)(?:<div\b[^>]*class=["']link_livecam["']|<h[1-6]\b|$)/i.exec(clean)?.[1];
   if (!panel) return missing;
@@ -299,17 +299,62 @@ function nayoroPiyashiri(body: unknown, fetched: Date) {
   const date = dateOn(stamp);
   const published_at = date && dateAndTime(stamp, date);
   if (date !== today || !published_at) return missing;
+  const updateTime = Date.parse(published_at);
+  if (!Number.isFinite(updateTime) || updateTime > fetched.getTime() || japanDate(new Date(updateTime)) !== today) return missing;
 
   const rows = lines(panel.replace(/&#(?:8451|x2103);/gi, "℃")).join(" ");
   const open = /\bTOTAL\s+COURSE\s+OPEN\s+(\d+)\s*\/\s*(\d+)\b/i.exec(rows);
-  if (!open || Number(open[1]) < 1 || Number(open[1]) > Number(open[2])) return missing;
+  const hasOpenCourse = open !== null && Number(open[1]) > 0 && Number(open[1]) <= Number(open[2]);
   const snow = [...rows.matchAll(/\bSNOW\s+LAST\s+24h\s+([\d]+(?:\.\d+)?)\s*cm\b/gi)];
   const temp = [...rows.matchAll(/(?:^|\s)([+−-]?\d+(?:\.\d+)?)\s*°C(?:\s|$)/gi)];
-  const snowfall_24h = snow.length === 1 ? measure(snow[0][1], "cm") : null;
-  const temperature = temp.length === 1 ? measure(temp[0][1], "C") : null;
+  const measuredSnow = snow.length === 1 ? measure(snow[0][1], "cm") : null;
+  const measuredTemperature = temp.length === 1 ? measure(temp[0][1], "C") : null;
+  // The preseason panel shows a default-looking zero snowfall. Until course
+  // status confirms operations, only keep a zero temperature if snowfall is positive.
+  const snowfall_24h = measuredSnow && (hasOpenCourse || measuredSnow.value > 0) ? measuredSnow : null;
+  const temperature = measuredTemperature && (hasOpenCourse || measuredTemperature.value !== 0 || snowfall_24h)
+    ? measuredTemperature : null;
   if (!snowfall_24h && !temperature) return missing;
   return { status: "success", observation_date: date, published_at,
     location_name: "観測地点未発表", snowfall_24h, temperature };
+}
+
+function sanlaiva(body: unknown, fetched: Date) {
+  if (typeof body !== "string") throw new Error("Expected HTML");
+  const today = japanDate(fetched);
+  const missing = { status: "missing", observation_date: today };
+  if (today < "2026-12-12") return missing;
+  const clean = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi, "");
+  const panels = clean.split(/<div\b[^>]*\bclass=["']whatsnew["'][^>]*>/i).slice(1);
+  // Desktop and mobile show copies of the same report. A mismatch is unsafe.
+  const reports = new Map<string, Record<string, unknown>>();
+  for (const panel of panels) {
+    const match = /^([\s\S]{0,3000}?)<div\b[^>]*\bclass=["']koutext["'][^>]*>([^<]+)<\/div>/i.exec(panel);
+    if (!match) return missing;
+    const stamp = lines(match[2]).join("");
+    const date = dateOn(stamp);
+    if (date !== today || !/^更新[:：]\s*\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}$/.test(stamp)) return missing;
+    const published_at = dateAndTime(stamp, date);
+    const time = published_at ? Date.parse(published_at) : NaN;
+    if (!Number.isFinite(time) || time > fetched.getTime() || japanDate(new Date(time)) !== today) return missing;
+    const rows = lines(match[1]);
+    const value = (pattern: RegExp) => {
+      const matches = rows.flatMap(row => {
+        const field = pattern.exec(row);
+        return field ? [field[1]] : [];
+      });
+      return matches.length === 1 ? matches[0] : "";
+    };
+    const temperature = measure(value(/^\/\s*(.+)$/), "C");
+    const snow_depth = measure(value(/^積雪量[:：]\s*(.+)$/), "cm");
+    const quality = value(/^状\s*態[:：]\s*(.+)$/);
+    const snow_quality = /^(?:湿雪|乾雪|粉雪|パウダー(?:スノー)?|新雪|圧雪|硬雪|ザラメ雪|ざらめ雪|アイスバーン)$/.test(quality) ? quality : null;
+    if (!temperature && !snow_depth && !snow_quality) return missing;
+    const report = { status: "success", observation_date: date, published_at,
+      location_name: "観測地点未発表", temperature, snow_depth, snow_quality };
+    reports.set(JSON.stringify(report), report);
+  }
+  return reports.size === 1 ? [...reports.values()][0] : missing;
 }
 
 function mountRacey(body: unknown, fetched: Date) {
@@ -358,6 +403,12 @@ const adapters = new Map<string, Adapter>([
     url: "https://www.nayoro.co.jp/piyashiri/",
     format: "html",
     parse: nayoroPiyashiri,
+  }],
+  ["sanlaiva-html", {
+    resortName: "サンライバスキー場",
+    url: "https://sanlaiva.com/",
+    format: "html",
+    parse: sanlaiva,
   }],
   ["horotachi-rss", { resortName: "ほろたちスキー場", url: horotachi, format: "rss", parse: rss(horotachi, true) }],
 ]);
