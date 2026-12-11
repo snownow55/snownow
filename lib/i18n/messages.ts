@@ -271,6 +271,7 @@ const english = {
   "2026年11月23日": "November 23, 2026",
   "最終更新日：": "Last updated:",
   "未取得": "Unavailable",
+  "24時間降雪量": "24-hour snowfall",
   "新雪量": "New snow",
   "積雪量": "Snow depth",
   "気温": "Temperature",

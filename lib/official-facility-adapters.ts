@@ -286,6 +286,32 @@ function html(resortName: string, url: string, heading: RegExp, fields: Labels, 
   return { resortName, url, format: "html", parse: fixedHtml(heading, fields, period) };
 }
 
+function nayoroPiyashiri(body: unknown, fetched: Date) {
+  if (typeof body !== "string") throw new Error("Expected HTML");
+  const today = japanDate(fetched);
+  const missing = { status: "missing", observation_date: today };
+  if (fetched < new Date("2026-12-12T09:00:00+09:00")) return missing;
+  const clean = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi, "");
+  const panel = /<h2\b[^>]*>\s*Condition\s*<\/h2>([\s\S]{0,5000}?)(?:<div\b[^>]*class=["']link_livecam["']|<h[1-6]\b|$)/i.exec(clean)?.[1];
+  if (!panel) return missing;
+  const dates = [...panel.matchAll(/<p\b[^>]*class=["']date["'][^>]*>\s*(\d{4}\.\d{1,2}\.\d{1,2}\s+\d{1,2}:\d{2})\s*<\/p>/gi)];
+  const stamp = dates.length === 1 ? dates[0][1] : "";
+  const date = dateOn(stamp);
+  const published_at = date && dateAndTime(stamp, date);
+  if (date !== today || !published_at) return missing;
+
+  const rows = lines(panel.replace(/&#(?:8451|x2103);/gi, "℃")).join(" ");
+  const open = /\bTOTAL\s+COURSE\s+OPEN\s+(\d+)\s*\/\s*(\d+)\b/i.exec(rows);
+  if (!open || Number(open[1]) < 1 || Number(open[1]) > Number(open[2])) return missing;
+  const snow = [...rows.matchAll(/\bSNOW\s+LAST\s+24h\s+([\d]+(?:\.\d+)?)\s*cm\b/gi)];
+  const temp = [...rows.matchAll(/(?:^|\s)([+−-]?\d+(?:\.\d+)?)\s*°C(?:\s|$)/gi)];
+  const snowfall_24h = snow.length === 1 ? measure(snow[0][1], "cm") : null;
+  const temperature = temp.length === 1 ? measure(temp[0][1], "C") : null;
+  if (!snowfall_24h && !temperature) return missing;
+  return { status: "success", observation_date: date, published_at,
+    location_name: "観測地点未発表", snowfall_24h, temperature };
+}
+
 function mountRacey(body: unknown, fetched: Date) {
   if (typeof body !== "string") throw new Error("Expected HTML");
   const report = inspectMountRaceyConditions(body, fetched);
@@ -326,6 +352,12 @@ const adapters = new Map<string, Adapter>([
   ["mount-racey-html", {
     resortName: "マウントレースイ", url: "https://suntec.yubari-mountracey.com/weather_traffic_test/",
     format: "html", parse: mountRacey,
+  }],
+  ["nayoro-piyashiri-html", {
+    resortName: "名寄ピヤシリスキー場",
+    url: "https://www.nayoro.co.jp/piyashiri/",
+    format: "html",
+    parse: nayoroPiyashiri,
   }],
   ["horotachi-rss", { resortName: "ほろたちスキー場", url: horotachi, format: "rss", parse: rss(horotachi, true) }],
 ]);
