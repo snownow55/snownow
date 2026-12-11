@@ -81,3 +81,9 @@ node scripts/check-official-opening.ts
 - https://sahoro-resort.com/info/22296
 - https://sahoro-resort.com/privacy-policy
 - https://sahoro-resort.com/robots.txt
+
+### 朝里川温泉の2026年12月12日の日報
+
+7:30枠ではリンクなし、8:00:01 JSTに公式トップの「積雪情報」から今季日報PDFへのリンクを初確認。トップは「毎朝8:30頃更新」と案内するが、PDFの掲載時刻は未記載。日報記載時刻は同日7:23。山頂は−6℃・総積雪80cm、山麓は−3℃・総積雪40cm。雪質は圧雪／粉雪と共通欄に掲載され、新雪量は未発表。7:23を観測時刻・発表時刻と断定しない。
+
+[日報PDF](https://asari-ski.com/hpCCH4LXEfAo/wp-content/uploads/2026/12/20261212074517.pdf)は画像のみ。現物を目視し、開発用 `scripts/check-asari-daily-report.py` で日時・気温・総積雪を両地点別に抽出し照合した。利用には Poppler の pdfimages、Tesseract の英語データ、Pillow が必要。先行試験で読み取った雪質は地点別に対応付けず、プローブの自動出力対象は気温・総積雪のみ。日付の不整合や見出しの不一致を拒否する。既存の収集ジョブへの接続前に複数日分でレイアウトとOCRの安定性を確認し、利用条件を確定する。
