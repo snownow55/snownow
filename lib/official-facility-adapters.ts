@@ -319,6 +319,47 @@ function nayoroPiyashiri(body: unknown, fetched: Date) {
     location_name: "観測地点未発表", snowfall_24h, temperature };
 }
 
+export function inspectBankeiConditions(body: string, fetched: Date) {
+  const clean = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi, "");
+  const panels = [...clean.matchAll(/<div\b[^>]*\bclass=["']slope_information["'][^>]*>([\s\S]{0,3000}?<\/ul>(?:\s*<(?:p|time)\b[^>]*>[^<]*<\/(?:p|time)>)*)\s*<\/div>/gi)];
+  if (panels.length !== 1) return null;
+
+  const rows = lines(panels[0][1]);
+  const value = (label: string) => {
+    const matches = rows.flatMap((row, i) => row === label ? [rows[i + 1] ?? ""] : []);
+    return matches.length === 1 ? matches[0] : "";
+  };
+  const stamps = rows.filter(row => /^(?:観測(?:日時?|時刻)?|更新(?:日時?|時刻)?|発表(?:日時?|時刻)?)\s*[:：]/.test(row));
+  const stamp = stamps.length === 1 ? stamps[0] : "";
+  const date = dateOn(stamp);
+  const at = date && dateAndTime(stamp, date);
+  const timestamp = at ? Date.parse(at) : NaN;
+  const validTime = Number.isFinite(timestamp) && timestamp <= fetched.getTime() && japanDate(new Date(timestamp)) === date
+    ? at : null;
+  const observed_at = stamp.startsWith("観測") ? validTime : null;
+  const published_at = stamp.startsWith("観測") ? null : validTime;
+  return {
+    fetched_at: fetched.toISOString(),
+    observation_date: validTime ? date : null,
+    observed_at,
+    published_at,
+    weather: /^(?:晴れ?|曇り?|小雨|雨|小雪|雪|吹雪|霧)$/.test(value("天候")) ? value("天候") : null,
+    temperature: measure(value("気温"), "C"),
+    snow_depth: measure(value("積雪"), "cm"),
+  };
+}
+
+function bankei(body: unknown, fetched: Date) {
+  if (typeof body !== "string") throw new Error("Expected HTML");
+  const today = japanDate(fetched);
+  const source = inspectBankeiConditions(body, fetched);
+  if (!source || source.observation_date !== today || (!source.temperature && !source.snow_depth)) {
+    return { status: "missing", observation_date: today };
+  }
+  const { observation_date, observed_at, published_at, temperature, snow_depth } = source;
+  return { status: "success", observation_date, observed_at, published_at, temperature, snow_depth };
+}
+
 function sanlaiva(body: unknown, fetched: Date) {
   if (typeof body !== "string") throw new Error("Expected HTML");
   const today = japanDate(fetched);
@@ -403,6 +444,12 @@ const adapters = new Map<string, Adapter>([
     url: "https://www.nayoro.co.jp/piyashiri/",
     format: "html",
     parse: nayoroPiyashiri,
+  }],
+  ["bankei-html", {
+    resortName: "さっぽろばんけい",
+    url: "https://www.bankei.co.jp/",
+    format: "html",
+    parse: bankei,
   }],
   ["sanlaiva-html", {
     resortName: "サンライバスキー場",

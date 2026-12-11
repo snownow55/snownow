@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { collectOfficialConditions, type CollectionStore } from "../lib/official-collector.ts";
-import { facilityAdapter } from "../lib/official-facility-adapters.ts";
+import { facilityAdapter, inspectBankeiConditions } from "../lib/official-facility-adapters.ts";
 
 const now = () => new Date("2026-11-21T01:00:00Z");
 const date = "2026/11/21 08:00";
@@ -240,5 +240,28 @@ test("Sanlaiva accepts only matching, same-day weather panels and ignores camera
     const { row: rejected } = await check(body);
     assert.deepEqual([rejected.status, rejected.temperature_c, rejected.snow_depth_cm, rejected.official_snow_quality],
       ["missing", null, null, null]);
+  }
+});
+
+test("Bankei separates undated snow depth from data eligible for the morning card", async () => {
+  const clock = () => new Date("2026-12-11T00:35:00Z");
+  const page = (stamp = "", depth = "35cm") =>
+    '<div class="slope_information"><ul><li><p>天候</p><span>曇り</span></li>' +
+    '<li><p>気温</p><p>-4℃</p></li><li><p>積雪</p><p>' + depth + '</p></li></ul>' + stamp +
+    '</div><section><h2>リフト運行状況</h2><p>更新：2026/12/11 09:34</p></section>';
+  const check = (body: string) => ingest("bankei-html", body, {}, clock);
+  const actual = inspectBankeiConditions(page(), clock());
+  assert.deepEqual(actual, { fetched_at: clock().toISOString(), observation_date: null, observed_at: null,
+    published_at: null, weather: "曇り", temperature: { value: -4, unit: "C" }, snow_depth: { value: 35, unit: "cm" } });
+  const undated = (await check(page())).row;
+  assert.deepEqual([undated.status, undated.temperature_c, undated.snow_depth_cm], ["missing", null, null]);
+  const dated = (await check(page("<p>更新：2026/12/11 09:30</p>"))).row;
+  assert.deepEqual([dated.status, dated.temperature_c, dated.snow_depth_cm, dated.new_snow_cm, dated.observed_at,
+    dated.published_at], ["success", -4, 35, null, null, "2026-12-11T00:30:00.000Z"]);
+  const observed = (await check(page("<time>観測日時：2026/12/11 09:29</time>", "0cm"))).row;
+  assert.deepEqual([observed.status, observed.snow_depth_cm, observed.published_at, observed.observed_at],
+    ["success", 0, null, "2026-12-11T00:29:00.000Z"]);
+  for (const stamp of ["更新：2026/12/10 09:30", "更新：2026/12/11 09:40", "更新：12/11 09:30"]) {
+    assert.equal((await check(page("<p>" + stamp + "</p>"))).row.status, "missing");
   }
 });
