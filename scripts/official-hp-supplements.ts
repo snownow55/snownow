@@ -73,7 +73,7 @@ export function productionReportResolver(client: Pick<SupabaseClient, "rpc">, re
     }
     if (source.adapter_key !== "bankei-html" || (parsed as { status?: string })?.status === "success") return parsed;
     const sample = inspectBankeiConditions(body, fetched);
-    if (!sample?.temperature && !sample?.snow_depth) return parsed;
+    if (!sample || sample.hasDateMarker || (!sample.temperature && !sample.snow_depth)) return parsed;
     const { data, error } = await client.rpc("confirm_bankei_official_sample", {
       p_source_id: source.id, p_fetched_at: fetched.toISOString(),
       p_temperature: sample.temperature?.value ?? null, p_depth: sample.snow_depth?.value ?? null,

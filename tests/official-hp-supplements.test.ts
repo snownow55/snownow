@@ -21,4 +21,6 @@ test("Bankei never uses temperature changes to certify the depth", async () => {
   assert.equal(parsed.status,"missing");
   const report = await resolver({id:7, adapter_key:"bankei-html"} as never,html,parsed,at);
   assert.deepEqual(report,{status:"success",observation_date:date,temperature:{value:-3,unit:"C"},snow_depth:null});
+  const stale = html.replace("</ul></div>", "</ul><p>更新：2026/12/11 08:30</p></div>");
+  assert.equal(await resolver({id:7, adapter_key:"bankei-html"} as never,stale,parsed,at),parsed);
 });

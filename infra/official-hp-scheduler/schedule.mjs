@@ -4,6 +4,8 @@ export const schedule = [
   { facility: "mount-racey", workflow: "collect-official-hp-manual.yml", times: ["07:00", "08:00", "08:45"] },
   { facility: "nayoro-piyashiri", workflow: "collect-official-hp-manual.yml", times: ["07:00", "07:25", "08:15"], retryOnlyIfWithheld: true },
   { facility: "sanlaiva", workflow: "collect-official-hp-manual.yml", times: ["07:25", "08:00", "08:45"], retryOnlyIfWithheld: true },
+  { facility: "bankei", workflow: "collect-official-hp-manual.yml", times: ["06:50", "07:20", "08:30", "10:30"], retryOnlyIfWithheld: true },
+  { facility: "asari", workflow: "collect-official-hp-manual.yml", times: ["07:20", "08:00", "08:35"], retryOnlyIfWithheld: true },
 ];
 
 const minute = 60_000;

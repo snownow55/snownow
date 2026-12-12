@@ -341,6 +341,7 @@ export function inspectBankeiConditions(body: string, fetched: Date) {
   return {
     fetched_at: fetched.toISOString(),
     observation_date: validTime ? date : null,
+    hasDateMarker: stamps.length > 0,
     observed_at,
     published_at,
     weather: /^(?:晴れ?|曇り?|小雨|雨|小雪|雪|吹雪|霧)$/.test(value("天候")) ? value("天候") : null,
