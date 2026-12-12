@@ -151,3 +151,23 @@ test("additional Nayoro slots dispatch only after an explicitly withheld result"
     });
   }
 });
+
+test("Git deployment adds the two live facilities while retaining the original allowlist", async (t) => {
+  const env = {
+    MODE: "live", LIVE_FACILITIES: "kokusai,kurodake,mount-racey",
+    LIVE_FACILITIES_ADDITIONAL: "nayoro-piyashiri,sanlaiva", GITHUB_DISPATCH_TOKEN: "fixture",
+  };
+  const run = fixture(t, env, (call) => call.method === "POST"
+    ? new Response(null, {status: 204}) : Response.json({workflow_runs: []}));
+  const start = Date.parse("2026-12-13T07:00:00+09:00");
+  for (const minutes of [0, 12, 25, 35]) await run.tick(start + minutes * minute);
+  const sent = run.requests.filter(call => call.method === "POST").map(call => call.body.inputs.slot.split("/")[1]);
+  assert.deepEqual(sent.sort(), ["kokusai", "kurodake", "mount-racey", "nayoro-piyashiri", "sanlaiva"]);
+});
+
+test("additional live facilities stay in shadow without the existing live mode", async (t) => {
+  const env = { MODE: "shadow", LIVE_FACILITIES_ADDITIONAL: "nayoro-piyashiri,sanlaiva" };
+  const run = fixture(t, env, () => assert.fail("shadow attempted GitHub"));
+  await run.tick(Date.parse("2026-12-13T07:00:00+09:00"));
+  assert.equal(run.requests.length, 0);
+});

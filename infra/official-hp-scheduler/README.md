@@ -2,15 +2,16 @@
 
 Cloudflareから既存のGitHub手動ワークフローを起動する。Supabaseへの接続・取得・保存・公開は既存ジョブが行う。
 時刻表は [schedule.mjs](./schedule.mjs) に集約した。札幌国際は07:12・08:18・09:12、黒岳は07:35・08:15・08:45、
-マウントレースイは07:00・08:00・08:45（JST）。新規施設は同じ手動ワークフローを使い、
+マウントレースイは07:00・08:00・08:45（JST）。名寄は07:00、サンライバは07:25に開始し、
+未発表だった場合のみ後続枠で再確認する。新規施設は同じ手動ワークフローを使い、
 時刻表と既存コレクターの施設定義・許可リストに登録する。
 
 ## 検証と段階移行
 
 1. `node --test infra/official-hp-scheduler/worker.test.mjs` でJST、shadowの無送信、一意キー、
    再試行、曖昧な受付の照合、完了時刻を検証する。
-2. Wrangler認証済みの端末で、このディレクトリから `npx wrangler deploy` を実行する。
-   初期値は `MODE=shadow` と空の `LIVE_FACILITIES`。GitHub資格情報は不要。
+2. Wrangler認証済みの端末で、このディレクトリから `npx wrangler deploy --keep-vars` を実行する。
+   新規Workerで `MODE` が未設定の場合、候補枠を記録する。GitHub資格情報は不要。
    CloudflareのObservabilityで候補枠と遅延を確認する。この段階ではGitHubに起動を送らない。
    現行のGitHub cronはそのまま稼働させる。
 3. 既存手動ワークフローのオプション入力と結果マーカーをmainに反映する。
@@ -25,6 +26,12 @@ Cloudflareから既存のGitHub手動ワークフローを起動する。Supabas
    朝の途中で移行するときは `LIVE_START_DATE` に翌日のJST日付（YYYY-MM-DD）を指定し、
    切替当日の残り枠をshadowにする。旧cronとWorkerのライブ配信を並行させない。手動起動・既存資格情報・収集コードは維持する。
    復旧はWorkerをshadowに戻して保留ジョブを確認してから、元のcronを戻す。
+
+## Git連携による本番更新
+
+既存Workerの `MODE`、`LIVE_FACILITIES`、`LIVE_START_DATE` はダッシュボードの値を引き継ぐ。Git連携は `main` の `infra/official-hp-scheduler` をルートに `npx wrangler deploy --keep-vars` を実行する。名寄とサンライバは `LIVE_FACILITIES_ADDITIONAL` で既存の一覧に追加する。これらも `MODE=live` と既存の開始日を適用する。
+
+CloudflareのBuildsで対象コミットの成功を確認し、DeploymentsでActive versionを照合する。設定画面では毎分Cron、`SCHEDULER`、シークレットの存在と既存の稼働変数を確認する。翌朝はObservabilityの初回枠とGitHub Actions上の受付・保存結果を照合する。
 
 ## 確認できる記録
 

@@ -37,7 +37,8 @@ export class Scheduler extends DurableObject {
       const now = Date.now();
       const jstDate = new Date(now + timeZoneOffset).toISOString().slice(0, 10);
       const live = this.env.MODE === "live" && jstDate >= (this.env.LIVE_START_DATE ?? "")
-        ? new Set((this.env.LIVE_FACILITIES ?? "").split(",").map((value) => value.trim()).filter(Boolean))
+        ? new Set([this.env.LIVE_FACILITIES, this.env.LIVE_FACILITIES_ADDITIONAL]
+          .flatMap((value) => (value ?? "").split(",")).map((value) => value.trim()).filter(Boolean))
         : new Set();
       for (const slot of dueSlots(now)) {
         const state = live.has(slot.facility) ? "ready" : "shadow";
