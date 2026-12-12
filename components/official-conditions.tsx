@@ -32,11 +32,13 @@ export function OfficialConditions({ condition, now }: { condition?: OfficialCon
     {current && condition.observed_at && (condition.source_url === "https://suntec.yubari-mountracey.com/weather_traffic_test/" ||
       condition.source_url === "https://www.rinyu.co.jp/kurodake/") &&
       <p className="mt-2 text-[10px] text-slate-500">{t("情報時刻：")}{showTime(condition.observed_at)}</p>}
+    {current && condition.observed_at && condition.source_url === "https://asari-ski.com/" &&
+      <p className="mt-2 text-[10px] text-slate-500">{t("日報記載時刻：")}{showTime(condition.observed_at)}</p>}
     {current && condition.published_at && <p aria-label={t("公式情報の発表日時")} className="mt-2 text-[10px] text-slate-500">
       {t("公式発表時刻：")}{showTime(condition.published_at)}
     </p>}
     {current && condition.fetched_at && <p className="mt-1 text-[10px] text-slate-500">
-      {t("取得時刻：")}{showTime(condition.fetched_at)}
+      {t(condition.source_url === "https://www.bankei.co.jp/" ? "公式HP確認時刻：" : "取得時刻：")}{showTime(condition.fetched_at)}
     </p>}
     {condition && <a href={condition.source_url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-11 items-center text-xs text-brand underline">{t("公式情報を見る")}</a>}
   </div>;

@@ -2,6 +2,7 @@ import { pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { collectOfficialConditions, createCollectionStore, parseSourceApprovals, type CollectionStore } from "../lib/official-collector.ts";
 import { facilityAdapter } from "../lib/official-facility-adapters.ts";
+import { productionReportResolver } from "./official-hp-supplements.ts";
 import { validateProductionConfiguration } from "./official-production-preflight.ts";
 
 const projectRef = "rtgqyctqjfoercdymssd";
@@ -11,12 +12,16 @@ const hpSourceAllowlist = {
   3: "https://suntec.yubari-mountracey.com/weather_traffic_test/",
   4: "https://www.nayoro.co.jp/piyashiri/",
   5: "https://sanlaiva.com/",
+  6: "https://asari-ski.com/",
+  7: "https://www.bankei.co.jp/",
 } as const;
 const targets = {
   kurodake: { resortId: 26, sourceId: 2, key: "kurodake-published-html" },
   "mount-racey": { resortId: 4, sourceId: 3, key: "mount-racey-html" },
   "nayoro-piyashiri": { resortId: 35, sourceId: 4, key: "nayoro-piyashiri-html" },
   sanlaiva: { resortId: 48, sourceId: 5, key: "sanlaiva-html" },
+  asari: { resortId: 8, sourceId: 6, key: "asari-report-pdf" },
+  bankei: { resortId: 14, sourceId: 7, key: "bankei-html" },
 } as const;
 
 function sharedSourceApproval(env: Readonly<Record<string, string | undefined>>, sourceId: keyof typeof hpSourceAllowlist) {
@@ -60,7 +65,7 @@ export async function collectProductionHp(
         && row.adapter_key === target.key && row.source_url === adapter.url ? row : null;
     },
     async store(source, observation) {
-      if (observation.status !== "success" || (!observation.observed_at && !observation.published_at)) {
+      if (observation.status !== "success" || (!observation.observed_at && !observation.published_at && target.key !== "bankei-html")) {
         withheld = target.sourceId <= 3 || ["missing", "stale"].includes(observation.status);
         throw new Error("HP_READING_WITHHELD");
       }
@@ -79,7 +84,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         fetch: (input, init) => fetch(input, { ...init, redirect: "error", signal: AbortSignal.timeout(10_000) }),
       },
     });
-    const outcome = await collectProductionHp(config, createCollectionStore(client));
+    const outcome = await collectProductionHp(config, createCollectionStore(client), { resolveReport: productionReportResolver(client) });
     console.log(JSON.stringify(outcome));
     if (!["saved", "duplicate", "withheld"].includes(outcome.result)) process.exitCode = 1;
   }

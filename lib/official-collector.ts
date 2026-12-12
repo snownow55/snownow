@@ -37,6 +37,8 @@ export function createCollectionStore(client: Pick<SupabaseClient, "rpc">): Coll
     },
   };
 }
+export type OfficialReportResolver = (source: CollectorSource, body: unknown, parsed: unknown, fetched: Date) => Promise<unknown>;
+
 type Approval = { id: number; url: string };
 type CollectionResult = {
   id: number;
@@ -204,7 +206,7 @@ async function readResponse(response: Response, format: FacilityFormat): Promise
   }
 }
 
-async function collect(source: CollectorSource, adapter: ReturnType<typeof facilityAdapter>, request: typeof fetch, now: () => Date, timeoutMs: number) {
+async function collect(source: CollectorSource, adapter: ReturnType<typeof facilityAdapter>, request: typeof fetch, now: () => Date, timeoutMs: number, resolveReport?: OfficialReportResolver) {
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     const format = adapter?.format ?? "json";
@@ -217,6 +219,7 @@ async function collect(source: CollectorSource, adapter: ReturnType<typeof facil
     if (adapter) {
       try { feed = adapter.parse(data, fetched); } catch { return invalid(); }
     }
+    if (resolveReport) feed = await resolveReport(source, data, feed, fetched);
     const observation = normalizeJsonObservation(feed, source, fetched);
     const reference = adapter?.format === "rss" && object(feed).reference_url;
     if (observation.status === "success" && typeof reference === "string") observation.reference_url = reference;
@@ -230,8 +233,8 @@ async function collect(source: CollectorSource, adapter: ReturnType<typeof facil
 export async function collectOfficialConditions(
   approvals: readonly Approval[],
   repository: CollectionStore,
-  { request = fetch, now = () => new Date(), timeoutMs = 8_000 }: {
-    request?: typeof fetch; now?: () => Date; timeoutMs?: number;
+  { request = fetch, now = () => new Date(), timeoutMs = 8_000, resolveReport }: {
+    request?: typeof fetch; now?: () => Date; timeoutMs?: number; resolveReport?: OfficialReportResolver;
   } = {},
 ): Promise<CollectionResult[]> {
   const results: CollectionResult[] = [];
@@ -246,7 +249,7 @@ export async function collectOfficialConditions(
         results.push({ id, result: "skipped" });
         continue;
       }
-      const observation = await collect(source, adapter, request, now, timeoutMs);
+      const observation = await collect(source, adapter, request, now, timeoutMs, resolveReport);
       const result = await repository.store(source, observation);
       results.push({ id, result, ...(observation.failure_code ? { failure: observation.failure_code } : {}) });
     } catch {

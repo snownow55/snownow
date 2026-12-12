@@ -282,6 +282,8 @@ const english = {
   "情報時刻：": "Observation time:",
   "公式情報の発表日時": "Official report publication time",
   "公式発表時刻：": "Published:",
+  "日報記載時刻：": "Time shown on daily report:",
+  "公式HP確認時刻：": "Official website checked at:",
   "取得時刻：": "Retrieved:",
   "公式情報を見る": "View official source",
   "朝のコンディション（公式情報）": "Morning conditions (official)",
