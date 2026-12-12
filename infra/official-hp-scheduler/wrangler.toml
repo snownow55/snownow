@@ -13,7 +13,7 @@ crons = ["* * * * *"]
 
 [vars]
 # MODE, LIVE_FACILITIES and LIVE_START_DATE are owned by the existing Worker.
-LIVE_FACILITIES_ADDITIONAL = "nayoro-piyashiri,sanlaiva,bankei,asari"
+LIVE_FACILITIES_ADDITIONAL = "nayoro-piyashiri,sanlaiva,bankei,asari,kamui"
 
 [[durable_objects.bindings]]
 name = "SCHEDULER"
