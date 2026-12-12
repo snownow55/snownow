@@ -171,3 +171,28 @@ test("additional live facilities stay in shadow without the existing live mode",
   await run.tick(Date.parse("2026-12-13T07:00:00+09:00"));
   assert.equal(run.requests.length, 0);
 });
+
+test("Kamui starts at 07:00 and dispatches another slot only after an unpublished result", async (t) => {
+  for (const [marker, expected] of [["Official data saved", 1], ["Official data withheld", 2]]) {
+    await t.test(marker, async (t) => {
+      const slots = [];
+      const run = fixture(t, {
+        MODE: "live", LIVE_FACILITIES_ADDITIONAL: "kamui", GITHUB_DISPATCH_TOKEN: "fixture",
+      }, (call) => {
+        if (call.method === "POST") {
+          slots.push(call.body.inputs.slot);
+          return Response.json({workflow_run_id: slots.length});
+        }
+        if (call.url.pathname.endsWith("/jobs")) {
+          return Response.json({jobs:[{conclusion:"success",steps:[{name:marker,conclusion:"success"}]}]});
+        }
+        return Response.json({status:"completed",conclusion:"success"});
+      });
+      const start = Date.parse("2026-12-13T07:00:00+09:00");
+      await run.tick(start);
+      await run.tick(start + minute);
+      await run.tick(start + 25 * minute);
+      assert.deepEqual(slots, ["2026-12-13/kamui/07:00", "2026-12-13/kamui/07:25"].slice(0, expected));
+    });
+  }
+});
