@@ -286,6 +286,56 @@ function html(resortName: string, url: string, heading: RegExp, fields: Labels, 
   return { resortName, url, format: "html", parse: fixedHtml(heading, fields, period) };
 }
 
+function kamui(body: unknown, fetched: Date) {
+  if (typeof body !== "string") throw new Error("Expected HTML");
+  const today = japanDate(fetched);
+  const missing = { status: "missing", observation_date: today };
+  if (today < "2026-12-12") return missing;
+
+  const clean = body.replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi, "");
+  const panels = [...clean.matchAll(/<section\b[^>]*\bclass=["'][^"']*\btoday-status-band--home\b[^"']*["'][^>]*>([\s\S]*?)<\/section>/gi)];
+  if (panels.length !== 1) return missing;
+  const panel = panels[0][1];
+
+  function tagged(className: string) {
+    const matches = [...panel.matchAll(new RegExp(`<p class=["']${className}["'][^>]*>([\\s\\S]*?)</p>`, "gi"))];
+    return matches.length === 1 ? lines(matches[0][1]).join(" ") : "";
+  }
+  const date = dateOn(tagged("today-status-band__date"));
+  const update = tagged("today-status-band__updated-at");
+  const published_at = date === today && dateOn(update) === date && /更新$/.test(update) ? dateAndTime(update, date) : undefined;
+  const time = published_at ? Date.parse(published_at) : NaN;
+  if (!Number.isFinite(time) || time > fetched.getTime() || japanDate(new Date(time)) !== today) return missing;
+
+  const values = [...panel.matchAll(/<dt\b[^>]*>([\s\S]*?)<\/dt>\s*<dd\b[^>]*>([\s\S]*?)<\/dd>/gi)]
+    .map(([, label, value]) => [lines(label).join(" "), lines(value).join(" ")]);
+  const field = (pattern: RegExp) => {
+    const matches = values.filter(([label]) => pattern.test(label));
+    return matches.length === 1 ? matches[0] : ["", ""];
+  };
+  const summit = measure(field(/^山頂$/)[1], "C");
+  const base = measure(field(/^山麓$/)[1], "C");
+  const temperature = summit ?? base;
+  const stationName = summit ? "山頂" : base ? "山麓" : "";
+  const preseason = /オープン前|営業準備中/.test(tagged("today-status-band__open-label"));
+  const depth = measure(field(/^積雪(?:量)?$/)[1], "cm");
+  const [newSnowLabel, rawNewSnow] = field(/^(?:新雪(?:量)?|昨晩からの(?:新雪|降雪)(?:量)?)$/);
+  const snow = measure(rawNewSnow, "cm");
+  const snow_depth = preseason && depth?.value === 0 ? null : depth;
+  const new_snow = preseason && snow?.value === 0 ? null : snow;
+  if (!temperature && !snow_depth && !new_snow) return missing;
+
+  // One observation has one location. The official snow numbers lack a station.
+  const mixedLocations = !!(snow_depth || new_snow);
+  return {
+    status: "success", observation_date: date, published_at, temperature, snow_depth, new_snow,
+    snowfall_period: new_snow && newSnowLabel.startsWith("昨晩から") ? "昨晩から" : undefined,
+    ...(mixedLocations
+      ? { location_name: stationName ? "気温は" + stationName + "・積雪／新雪の地点未発表" : "観測地点未発表" }
+      : location(stationName)),
+  };
+}
+
 function nayoroPiyashiri(body: unknown, fetched: Date) {
   if (typeof body !== "string") throw new Error("Expected HTML");
   const today = japanDate(fetched);
@@ -432,7 +482,7 @@ const adapters = new Map<string, Adapter>([
   ["kiroro-html", html("キロロ", "https://www.kiroro.co.jp/ja/dashboard/", /^(?:ゲレンデ情報|ゲレンデコンディション|Snow Report)/i, four)],
   ["onze-html", html("オーンズ", "https://onze.jp/", /^(?:本日の)?営業情報/, { snow_depth, temperature, snow_quality })],
   ["kitanaganuma-rss", { resortName: "北長沼スキー場", url: kitanaganuma, format: "rss", parse: rss(kitanaganuma, false) }],
-  ["kamui-html", html("カムイスキーリンクス", "https://www.kamui-skilinks.com/", /^(?:ゲレンデ情報|ゲレンデコンディション)/, { new_snow, snow_depth, temperature }, "昨晩から")],
+  ["kamui-html", { resortName: "カムイスキーリンクス", url: "https://www.kamui-skilinks.com/", format: "html", parse: kamui }],
   ["tomamu-html", html("星野リゾート トマム", "https://www.snowtomamu.jp/winter/ski/ski-slope/condition/", /^(?:ゲレンデコンディション|スキー場営業情報)/, four)],
   ["sapporo-kokusai-html", { resortName: "札幌国際スキー場", url: "https://www.sapporo-kokusai.jp/", format: "html", parse: sapporoKokusai }],
   ["furano-json", { resortName: "富良野スキー場", url: "https://furapuri.com/ski/data.json", format: "json", parse: furano }],

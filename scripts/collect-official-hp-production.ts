@@ -14,6 +14,7 @@ const hpSourceAllowlist = {
   5: "https://sanlaiva.com/",
   6: "https://asari-ski.com/",
   7: "https://www.bankei.co.jp/",
+  8: "https://www.kamui-skilinks.com/",
 } as const;
 const targets = {
   kurodake: { resortId: 26, sourceId: 2, key: "kurodake-published-html" },
@@ -22,6 +23,7 @@ const targets = {
   sanlaiva: { resortId: 48, sourceId: 5, key: "sanlaiva-html" },
   asari: { resortId: 8, sourceId: 6, key: "asari-report-pdf" },
   bankei: { resortId: 14, sourceId: 7, key: "bankei-html" },
+  kamui: { resortId: 30, sourceId: 8, key: "kamui-html" },
 } as const;
 
 function sharedSourceApproval(env: Readonly<Record<string, string | undefined>>, sourceId: keyof typeof hpSourceAllowlist) {

@@ -42,7 +42,7 @@ test("fixed HTML profile only takes documented fields for each facility", async 
   for (const [key, heading, snow, depth] of [
     ["teine-html", "ゲレンデレポート", 0, 80],
     ["kiroro-html", "ゲレンデ情報", 0, 80], ["onze-html", "本日の営業情報", null, 80],
-    ["kamui-html", "ゲレンデコンディション", null, 80], ["tomamu-html", "スキー場営業情報", 0, 80],
+    ["tomamu-html", "スキー場営業情報", 0, 80],
   ] as const) {
     const { row } = await ingest(key, html(heading, all));
     assert.equal(row.status, "success", key);
@@ -51,9 +51,6 @@ test("fixed HTML profile only takes documented fields for each facility", async 
     assert.equal(row.temperature_c, -3, key);
     assert.equal(row.observed_at, "2026-11-20T23:00:00.000Z", key);
   }
-  const { row } = await ingest("kamui-html", html("ゲレンデ情報", field("昨晩からの山頂降雪", "12cm") + all));
-  assert.equal(row.new_snow_cm, 12);
-  assert.equal(row.snowfall_period, "昨晩から");
 });
 
 test("HTML keeps dated zero, masks residual zero, and never fills summit by mixing stations or sections", async () => {
@@ -241,4 +238,27 @@ test("Sanlaiva accepts only matching, same-day weather panels and ignores camera
     assert.deepEqual([rejected.status, rejected.temperature_c, rejected.snow_depth_cm, rejected.official_snow_quality],
       ["missing", null, null, null]);
   }
+});
+
+test("Kamui scopes the current status band and separates altitude, depth and new snow", async () => {
+  const panel = (date: string, stamp: string, fields: string, status = "") =>
+    '<section class="today-status-band today-status-band--home"><p class="today-status-band__date">' + date +
+    '</p><p class="today-status-band__updated-at">' + stamp + ' 更新</p><p class="today-status-band__open-label">' +
+    status + '</p><dl>' + fields + '</dl></section>';
+  const current = "2026.12.12";
+  const clock = () => new Date("2026-12-11T22:30:00Z");
+  const temps = field("山頂", "-9<span>°C</span>") + field("山麓", "-4<span>°C</span>");
+  const check = (body: string) => ingest("kamui-html", body, {}, clock);
+  const live = (await check(panel(current, current + " 7:00", temps + field("積雪","35cm") + field("新雪","3cm")))).row;
+  assert.deepEqual([live.status, live.temperature_c, live.snow_depth_cm, live.new_snow_cm, live.snowfall_period,
+    live.location_kind, live.location_name, live.published_at, live.observed_at],
+    ["success", -9, 35, 3, null, "unspecified", "気温は山頂・積雪／新雪の地点未発表", "2026-12-11T22:00:00.000Z", null]);
+  const overnight = (await check(panel(current, current + " 7:00", field("昨晩からの降雪","5cm")))).row;
+  assert.equal(overnight.snowfall_period, "昨晩から");
+  const unopened = (await check(panel(current, current + " 7:00", field("山麓","-4℃") +
+    field("積雪","0cm") + field("新雪","0cm"), "オープン前"))).row;
+  assert.deepEqual([unopened.temperature_c, unopened.location_kind, unopened.snow_depth_cm, unopened.new_snow_cm],
+    [-4, "base", null, null]);
+  assert.equal((await check(panel(current, "2026.12.11 07:00", temps))).row.status, "missing");
+  assert.equal((await check(panel(current, current + " 07:31", temps))).row.status, "missing");
 });
