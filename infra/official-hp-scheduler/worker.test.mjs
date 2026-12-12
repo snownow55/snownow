@@ -45,7 +45,7 @@ function fixture(t, env, respond) {
 
 test("JST schedule includes both facilities at 08:45 and ignores old-day slots", () => {
   const slots = dueSlots(Date.parse("2026-12-07T08:45:00+09:00"));
-  assert.deepEqual(slots.map((slot) => slot.key), ["2026-12-07/kurodake/08:45", "2026-12-07/mount-racey/08:45"]);
+  assert.deepEqual(slots.map((slot) => slot.key), ["2026-12-07/kurodake/08:45", "2026-12-07/mount-racey/08:45", "2026-12-07/sanlaiva/08:45"]);
   assert.deepEqual(dueSlots(Date.parse("2026-12-07T00:02:00+09:00"),
     [{ facility: "test", workflow: "manual", times: ["23:59"] }]), []);
 });
@@ -130,4 +130,24 @@ test("GitHub redirects stop the slot without forwarding credentials or retrying"
   await run.tick(scheduled + minute);
   assert.equal(run.requests.length, 1);
   assert.equal(run.load().state, "failed");
+});
+
+test("additional Nayoro slots dispatch only after an explicitly withheld result", async (t) => {
+  for (const [marker, expected] of [["Official data saved", 1], ["Official data withheld", 2]]) {
+    await t.test(marker, async (t) => {
+      let sent = 0;
+      const run = fixture(t, { MODE: "live", LIVE_FACILITIES: "nayoro-piyashiri", GITHUB_DISPATCH_TOKEN: "fixture" }, (call) => {
+        if (call.method === "POST") return Response.json({workflow_run_id: ++sent}, {status: 200});
+        if (call.url.pathname.endsWith("/jobs")) return Response.json({ jobs: [{ conclusion: "success", steps: [
+          { name: marker, conclusion: "success" },
+        ] }] });
+        return Response.json({ status: "completed", conclusion: "success" });
+      });
+      const start = Date.parse("2026-12-07T07:00:00+09:00");
+      await run.tick(start);
+      await run.tick(start + minute);
+      await run.tick(start + 25 * minute);
+      assert.equal(sent, expected);
+    });
+  }
 });

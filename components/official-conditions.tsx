@@ -7,8 +7,11 @@ export function OfficialConditions({ condition, now }: { condition?: OfficialCon
   const { t, locale } = useLanguage();
   const current = !!condition && !!now && isCurrentOfficial(condition, now);
   const status = condition && !now ? "未取得" : officialStatusLabel(condition, now ?? new Date());
+  const last24Hours = current && condition.snowfall_period === "24時間";
   const fields: [string, string][] = [
-    ["新雪量", current && condition.new_snow_cm !== null ? t("新雪 +{snow}cm", { snow: condition.new_snow_cm }) : "—"],
+    [last24Hours ? "24時間降雪量" : "新雪量", current && condition.new_snow_cm !== null
+      ? last24Hours ? `${condition.new_snow_cm}cm` : t("新雪 +{snow}cm", { snow: condition.new_snow_cm })
+      : "—"],
     ["積雪量", current && condition.snow_depth_cm !== null ? `${condition.snow_depth_cm}cm` : "—"],
     ["気温", current && condition.temperature_c !== null ? `${condition.temperature_c}℃` : "—"],
   ];
@@ -23,7 +26,7 @@ export function OfficialConditions({ condition, now }: { condition?: OfficialCon
       </div>)}
     </dl>
     {current && <p className="mt-2 text-[10px] text-slate-500">{t("観測日：")}{condition.observation_date} · {condition.location_name && t(condition.location_name)}</p>}
-    {current && condition.new_snow_cm !== null && condition.snowfall_period && <p className="mt-1 text-[10px] text-slate-500">
+    {current && condition.new_snow_cm !== null && condition.snowfall_period && !last24Hours && <p className="mt-1 text-[10px] text-slate-500">
       {t("新雪の観測期間：")}{t(condition.snowfall_period)}
     </p>}
     {current && condition.observed_at && (condition.source_url === "https://suntec.yubari-mountracey.com/weather_traffic_test/" ||

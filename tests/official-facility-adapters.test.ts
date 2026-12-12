@@ -9,7 +9,7 @@ const field = (name: string, value: string) => "<dt>" + name + "</dt><dd>" + val
 const html = (heading: string, body: string, when = date) =>
   "<h2>" + heading + "</h2><p>観測日時：" + when + "</p><dl>" + body + "</dl>";
 
-async function ingest(key: string, body: string | object, override: Record<string, unknown> = {}) {
+async function ingest(key: string, body: string | object, override: Record<string, unknown> = {}, clock = now) {
   const adapter = facilityAdapter(key);
   assert.ok(adapter);
   const source = {
@@ -24,7 +24,7 @@ async function ingest(key: string, body: string | object, override: Record<strin
     async store(_, row) { rows.push(row); return "saved"; },
   };
   const results = await collectOfficialConditions([{ id: 1, url: adapter.url }], store, {
-    now,
+    now: clock,
     request: async (url, options) => {
       calls++;
       assert.equal(url, adapter.url);
@@ -180,4 +180,65 @@ test("Kurodake reads a labeled since-yesterday snowfall and independently dated 
   assert.equal(omitted.new_snow_cm, null);
   const malformed = (await ingest("kurodake-html", page("2026/11/21 99時現在", "12cm"))).row;
   assert.equal(malformed.new_snow_cm, null);
+});
+
+test("Nayoro accepts same-day winter readings before lifts open and withholds ambiguous zeros", async () => {
+  const panel = (when: string, open: string, snow: string, temp = "-9") =>
+    '<h2>Condition</h2><p class="date">' + when + '</p><div><span>' + temp +
+    '</span>&#8451;</div><div>TOTAL<br>COURSE<br>OPEN</div><div><span>' + open +
+    '</span>/13</div><div>SNOW<br>LAST<br>24h</div><div><span>' + snow +
+    '</span>cm</div><div class="link_livecam"></div><h2>Other</h2><p>100 cm</p>';
+  const key = "nayoro-piyashiri-html";
+  const clock = () => new Date("2026-12-12T00:10:00Z");
+  const check = (body: string) => ingest(key, body, {}, clock);
+  const morning = () => new Date("2026-12-11T23:25:00Z");
+  const beforeOpen = (body: string) => ingest(key, body, {}, morning);
+  const beforeOpenPartial = (await beforeOpen(panel("2026.12.12 08:14", "0", "0"))).row;
+  assert.deepEqual([beforeOpenPartial.status, beforeOpenPartial.new_snow_cm, beforeOpenPartial.temperature_c],
+    ["success", null, -9]);
+  const beforeOpenSnow = (await beforeOpen(panel("2026.12.12 08:14", "0", "12", "0"))).row;
+  assert.deepEqual([beforeOpenSnow.status, beforeOpenSnow.new_snow_cm, beforeOpenSnow.temperature_c],
+    ["success", 12, 0]);
+  const noCourseCount = (await beforeOpen(panel("2026.12.12 08:14", "—", "12"))).row;
+  assert.equal(noCourseCount.new_snow_cm, 12);
+  const beforeSeason = await ingest(key, panel("2026.12.11 08:14", "0", "5"), {},
+    () => new Date("2026-12-10T23:25:00Z"));
+  assert.equal(beforeSeason.row.status, "missing");
+  const current = await check(panel("2026.12.12 08:14", "2", "0"));
+  assert.deepEqual([current.row.status, current.row.new_snow_cm, current.row.snowfall_period,
+    current.row.snow_depth_cm, current.row.temperature_c, current.row.location_name],
+    ["success", 0, "24時間", null, -9, "観測地点未発表"]);
+  assert.equal(current.row.published_at, "2026-12-11T23:14:00.000Z");
+  assert.equal(current.row.observed_at, null);
+  const missingSnow = await check(panel("2026.12.12 08:14", "2", "—"));
+  assert.equal(missingSnow.row.new_snow_cm, null);
+  assert.equal(missingSnow.row.temperature_c, -9);
+  for (const source of [panel("2026.12.12 08:14", "0", "0", "0"), panel("2026.12.11 08:14", "2", "10"),
+    panel("12.12 08:14", "2", "0"), panel("2026.12.12 09:20", "2", "10"), panel("2026.12.12 08:99", "2", "10")]) {
+    const { row } = await check(source);
+    assert.deepEqual([row.status, row.new_snow_cm, row.temperature_c], ["missing", null, null]);
+  }
+});
+
+test("Sanlaiva accepts only matching, same-day weather panels and ignores camera timestamps", async () => {
+  const panel = (when: string, depth = "cm", quality = "湿雪", temp = "-1") =>
+    '<div class="whatsnew"><div class="weather"><span><i></i> / ' + temp + '</span>℃</div>' +
+    '<div class="cover">積雪量：' + depth + '<br />状　態：' + quality + '</div>' +
+    '<div class="koutext">更新：' + when + '</div></div>';
+  const check = (body: string) => ingest("sanlaiva-html", body, {},
+    () => new Date("2026-12-11T23:25:00Z"));
+  const current = panel("2026/12/12 8:10");
+  const { row } = await check(current + current);
+  assert.deepEqual([row.status, row.temperature_c, row.snow_depth_cm, row.official_snow_quality, row.new_snow_cm],
+    ["success", -1, null, "湿雪", null]);
+  assert.equal(row.published_at, "2026-12-11T23:10:00.000Z");
+  assert.equal(row.observed_at, null);
+  const measured = (await check(panel("2026/12/12 8:10", "15cm", "営業準備中"))).row;
+  assert.deepEqual([measured.status, measured.snow_depth_cm, measured.official_snow_quality], ["success", 15, null]);
+  for (const body of [panel("2026/12/11 11:30") + "<p>2026年12月12日 08:10 現在の映像</p>",
+    panel("12/12 8:10"), panel("2026/12/12 8:30"), current + panel("2026/12/12 8:10", "40cm")]) {
+    const { row: rejected } = await check(body);
+    assert.deepEqual([rejected.status, rejected.temperature_c, rejected.snow_depth_cm, rejected.official_snow_quality],
+      ["missing", null, null, null]);
+  }
 });

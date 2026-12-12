@@ -9,10 +9,14 @@ const productionOrigin = "https://" + projectRef + ".supabase.co";
 const hpSourceAllowlist = {
   2: "https://www.rinyu.co.jp/kurodake/",
   3: "https://suntec.yubari-mountracey.com/weather_traffic_test/",
+  4: "https://www.nayoro.co.jp/piyashiri/",
+  5: "https://sanlaiva.com/",
 } as const;
 const targets = {
   kurodake: { resortId: 26, sourceId: 2, key: "kurodake-published-html" },
   "mount-racey": { resortId: 4, sourceId: 3, key: "mount-racey-html" },
+  "nayoro-piyashiri": { resortId: 35, sourceId: 4, key: "nayoro-piyashiri-html" },
+  sanlaiva: { resortId: 48, sourceId: 5, key: "sanlaiva-html" },
 } as const;
 
 function sharedSourceApproval(env: Readonly<Record<string, string | undefined>>, sourceId: keyof typeof hpSourceAllowlist) {
@@ -22,7 +26,7 @@ function sharedSourceApproval(env: Readonly<Record<string, string | undefined>>,
 
 export function productionHpConfiguration(env: Readonly<Record<string, string | undefined>>, facility: string) {
   if (env.OFFICIAL_HP_PRODUCTION_APPROVED !== "true") throw new Error("HP_PRODUCTION_NOT_APPROVED");
-  if (facility !== "kurodake" && facility !== "mount-racey") throw new Error("HP_FACILITY_NOT_ALLOWED");
+  if (!Object.hasOwn(targets, facility)) throw new Error("HP_FACILITY_NOT_ALLOWED");
   if (![productionOrigin, productionOrigin + "/"].includes(env.OFFICIAL_SUPABASE_URL ?? "")) {
     throw new Error("HP_PRODUCTION_PROJECT_MISMATCH");
   }
@@ -32,7 +36,7 @@ export function productionHpConfiguration(env: Readonly<Record<string, string | 
     try { claims = JSON.parse(Buffer.from(key.split(".")[1] ?? "", "base64url").toString()); } catch { /* rejected below */ }
     if (claims?.role !== "service_role" || claims.ref !== projectRef) throw new Error("HP_PRODUCTION_SERVER_KEY_REQUIRED");
   }
-  const target = targets[facility];
+  const target = targets[facility as keyof typeof targets];
   const adapter = facilityAdapter(target.key);
   const approved = env.OFFICIAL_HP_USE_SHARED_ALLOWLIST === "true"
     ? sharedSourceApproval(env, target.sourceId)
@@ -57,7 +61,7 @@ export async function collectProductionHp(
     },
     async store(source, observation) {
       if (observation.status !== "success" || (!observation.observed_at && !observation.published_at)) {
-        withheld = true;
+        withheld = target.sourceId <= 3 || ["missing", "stale"].includes(observation.status);
         throw new Error("HP_READING_WITHHELD");
       }
       return store.store(source, observation);

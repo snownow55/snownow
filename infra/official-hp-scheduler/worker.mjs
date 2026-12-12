@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { dueSlots, retryAfter, timeZoneOffset } from "./schedule.mjs";
+import { dueSlots, precedingPublicationCheck, retryAfter, timeZoneOffset } from "./schedule.mjs";
 import { githubClient } from "./github.mjs";
 
 const minute = 60_000;
@@ -96,6 +96,18 @@ export class Scheduler extends DurableObject {
         Math.floor((slot.planned + timeZoneOffset) / (24 * 60 * minute))) {
         this.update(slot, "expired", now);
         return;
+      }
+      const predecessor = precedingPublicationCheck(slot);
+      if (predecessor) {
+        const [previous] = this.sql.exec("SELECT state, result FROM slots WHERE key = ?", predecessor).toArray();
+        if (!previous || ["ready", "retry", "sending", "accepted", "running", "reconcile"].includes(previous.state)) {
+          this.update(slot, slot.state, now + minute, { reason: "awaiting_preceding_result" });
+          return;
+        }
+        if (previous.state !== "complete" || previous.result !== "withheld") {
+          this.update(slot, "complete", now, { result: "skipped", reason: "preceding_result_not_withheld" });
+          return;
+        }
       }
       await this.dispatch(slot, client, now);
       return;
