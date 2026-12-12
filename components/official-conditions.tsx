@@ -16,6 +16,8 @@ export function OfficialConditions({ condition, now }: { condition?: OfficialCon
     ["気温", current && condition.temperature_c !== null ? `${condition.temperature_c}℃` : "—"],
   ];
   if (current && condition.official_snow_quality?.trim()) fields.push(["公式雪質", t(condition.official_snow_quality)]);
+  const websiteCheckedAt = condition && (condition.source_url === "https://www.bankei.co.jp/" ||
+    (condition.source_url === "https://sahoro-resort.com/winter/ski/course-info" && !condition.observed_at && !condition.published_at));
   const showTime = (time: string) => <time dateTime={time}>{new Date(time).toLocaleString(locale === "ja" ? "ja-JP" : "en", { timeZone: "Asia/Tokyo" })}</time>;
   return <div role="group" aria-label={t("朝の公式情報")}>
     {status && <p className="mb-2 text-xs text-slate-500">{t(status)}</p>}
@@ -38,7 +40,7 @@ export function OfficialConditions({ condition, now }: { condition?: OfficialCon
       {t("公式発表時刻：")}{showTime(condition.published_at)}
     </p>}
     {current && condition.fetched_at && <p className="mt-1 text-[10px] text-slate-500">
-      {t(condition.source_url === "https://www.bankei.co.jp/" ? "公式HP確認時刻：" : "取得時刻：")}{showTime(condition.fetched_at)}
+      {t(websiteCheckedAt ? "公式HP確認時刻：" : "取得時刻：")}{showTime(condition.fetched_at)}
     </p>}
     {condition && <a href={condition.source_url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-11 items-center text-xs text-brand underline">{t("公式情報を見る")}</a>}
   </div>;
