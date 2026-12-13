@@ -22,7 +22,7 @@ jobs:
       github.repository == 'snownow55/snownow' &&
       github.ref == 'refs/heads/main' &&
       github.workflow_ref == 'snownow55/snownow/.github/workflows/collect-official-hp-manual.yml@refs/heads/main' &&
-      github.event_name == 'workflow_dispatch'
+      github.event_name == 'workflow_dispatch' && inputs.facility != 'kokusai'
     environment: official-production
     concurrency:
       group: official-production-${{ inputs.facility }}
@@ -55,10 +55,14 @@ jobs:
           set -euo pipefail
           node scripts/collect-official-hp-production.ts "$FACILITY" | tee "$RUNNER_TEMP/official-hp-result.json"
           result=$(jq -er '.result | select(. == "saved" or . == "duplicate" or . == "withheld")' "$RUNNER_TEMP/official-hp-result.json")
-          printf 'result=%s\n' "$result" >> "$GITHUB_OUTPUT"
+          pending=$(jq -r '.bankeiFieldsPending // false' "$RUNNER_TEMP/official-hp-result.json")
+          printf 'result=%s\nbankei_fields_pending=%s\n' "$result" "$pending" >> "$GITHUB_OUTPUT"
       - name: Official data saved
         if: steps.collect.outputs.result == 'saved' || steps.collect.outputs.result == 'duplicate'
         run: echo 'The existing collector saved the report or matched an existing observation.'
       - name: Official data withheld
         if: steps.collect.outputs.result == 'withheld'
         run: echo 'The existing collector withheld the report.'
+      - name: Bankei readings still pending
+        if: inputs.facility == 'bankei' && steps.collect.outputs.bankei_fields_pending == 'true'
+        run: echo 'At least one reading still lacks independent freshness evidence.'

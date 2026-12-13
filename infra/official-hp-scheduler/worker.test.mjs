@@ -14,7 +14,7 @@ const hooks = registerHooks({
 const { Scheduler } = await import("./worker.mjs");
 hooks.deregister();
 
-const scheduled = Date.parse("2026-12-07T07:35:00+09:00");
+const scheduled = Date.parse("2026-12-07T06:45:00+09:00");
 const minute = 60_000;
 function fixture(t, env, respond) {
   const db = new DatabaseSync(":memory:");
@@ -43,9 +43,12 @@ function fixture(t, env, respond) {
   };
 }
 
-test("JST schedule includes both facilities at 08:45 and ignores old-day slots", () => {
-  const slots = dueSlots(Date.parse("2026-12-07T08:45:00+09:00"));
-  assert.deepEqual(slots.map((slot) => slot.key), ["2026-12-07/kurodake/08:45", "2026-12-07/mount-racey/08:45", "2026-12-07/sanlaiva/08:45"]);
+test("all eight facilities share the early slots and old-day slots stay excluded", () => {
+  for (const time of ["06:45", "07:00", "07:15", "07:30"]) {
+    const slots = dueSlots(Date.parse(`2026-12-07T${time}:00+09:00`));
+    assert.deepEqual(slots.map(({ facility }) => facility),
+      ["kokusai", "kurodake", "mount-racey", "nayoro-piyashiri", "sanlaiva", "asari", "bankei", "kamui"]);
+  }
   assert.deepEqual(dueSlots(Date.parse("2026-12-07T00:02:00+09:00"),
     [{ facility: "test", workflow: "manual", times: ["23:59"] }]), []);
 });
@@ -66,16 +69,16 @@ test("retries a rejected dispatch and records the GitHub run and collector outco
   let sent = 0;
   const run = fixture(t, env, (call) => {
     if (call.method === "POST") {
-      assert.deepEqual(call.body, { ref: "main", inputs: { facility: "kurodake", slot: "2026-12-07/kurodake/07:35" } });
+      assert.deepEqual(call.body, { ref: "main", inputs: { facility: "kurodake", slot: "2026-12-07/kurodake/06:45" } });
       if (++sent === 1) return new Response(null, { status: 429, headers: { "Retry-After": "90" } });
       return new Response(null, { status: 204 });
     }
     if (call.url.pathname.endsWith("/runs")) return Response.json({ workflow_runs: [
-      { id: 32, display_title: "Official HP 2026-12-07/kurodake/07:35", status: "in_progress", run_started_at: "2026-12-06T22:38:00Z" },
+      { id: 32, display_title: "Official HP 2026-12-07/kurodake/06:45", status: "in_progress", run_started_at: "2026-12-06T21:48:00Z" },
     ] });
     if (call.url.pathname.endsWith("/runs/32")) return Response.json({ id: 32, status: "completed", conclusion: "success" });
-    return Response.json({ jobs: [{ conclusion: "success", started_at: "2026-12-06T22:38:00Z", steps: [
-      { name: "Collect official HP", completed_at: "2026-12-06T22:39:00Z" },
+    return Response.json({ jobs: [{ conclusion: "success", started_at: "2026-12-06T21:48:00Z", steps: [
+      { name: "Collect official HP", completed_at: "2026-12-06T21:49:00Z" },
       { name: "Official data saved", conclusion: "success" },
     ] }] });
   });
@@ -89,8 +92,8 @@ test("retries a rejected dispatch and records the GitHub run and collector outco
   assert.equal(run.load().run_id, 32);
   assert.equal(run.load().result, "saved_or_duplicate");
   assert.equal(run.load().dispatched, scheduled + 2 * minute);
-  assert.equal(run.load().started, "2026-12-06T22:38:00Z");
-  assert.equal(run.load().completed, "2026-12-06T22:39:00Z");
+  assert.equal(run.load().started, "2026-12-06T21:48:00Z");
+  assert.equal(run.load().completed, "2026-12-06T21:49:00Z");
 });
 
 test("an ambiguous failure is reconciled without resending", async (t) => {
@@ -116,7 +119,7 @@ test("the live start date leaves cutover-day slots in shadow", async (t) => {
   assert.equal(run.requests.length, 0);
   await run.tick(scheduled + 24 * 60 * minute);
   assert.equal(run.requests.length, 1);
-  assert.equal(run.requests[0].body.inputs.slot, "2026-12-08/kurodake/07:35");
+  assert.equal(run.requests[0].body.inputs.slot, "2026-12-08/kurodake/06:45");
 });
 
 test("GitHub redirects stop the slot without forwarding credentials or retrying", async (t) => {
@@ -132,39 +135,17 @@ test("GitHub redirects stop the slot without forwarding credentials or retrying"
   assert.equal(run.load().state, "failed");
 });
 
-test("additional Nayoro slots dispatch only after an explicitly withheld result", async (t) => {
-  for (const [marker, expected] of [["Official data saved", 1], ["Official data withheld", 2]]) {
-    await t.test(marker, async (t) => {
-      let sent = 0;
-      const run = fixture(t, { MODE: "live", LIVE_FACILITIES: "nayoro-piyashiri", GITHUB_DISPATCH_TOKEN: "fixture" }, (call) => {
-        if (call.method === "POST") return Response.json({workflow_run_id: ++sent}, {status: 200});
-        if (call.url.pathname.endsWith("/jobs")) return Response.json({ jobs: [{ conclusion: "success", steps: [
-          { name: marker, conclusion: "success" },
-        ] }] });
-        return Response.json({ status: "completed", conclusion: "success" });
-      });
-      const start = Date.parse("2026-12-07T07:00:00+09:00");
-      await run.tick(start);
-      await run.tick(start + minute);
-      await run.tick(start + 25 * minute);
-      assert.equal(sent, expected);
-    });
-  }
-});
-
-test("Git deployment adds the two live facilities while retaining the original allowlist", async (t) => {
+test("production allowlists dispatch all eight and cap each cron tick", async (t) => {
   const env = {
     MODE: "live", LIVE_FACILITIES: "kokusai,kurodake,mount-racey",
-    LIVE_FACILITIES_ADDITIONAL: "nayoro-piyashiri,sanlaiva", GITHUB_DISPATCH_TOKEN: "fixture",
+    LIVE_FACILITIES_ADDITIONAL: "nayoro-piyashiri,sanlaiva,bankei,asari,kamui", GITHUB_DISPATCH_TOKEN: "fixture",
   };
   const run = fixture(t, env, (call) => call.method === "POST"
     ? new Response(null, {status: 204}) : Response.json({workflow_runs: []}));
-  const start = Date.parse("2026-12-13T07:00:00+09:00");
-  for (const minutes of [0, 12, 25, 35]) await run.tick(start + minutes * minute);
+  await run.tick();
   const sent = run.requests.filter(call => call.method === "POST").map(call => call.body.inputs.slot.split("/")[1]);
-  assert.deepEqual(sent.sort(), ["kokusai", "kurodake", "mount-racey", "nayoro-piyashiri", "sanlaiva"]);
+  assert.deepEqual(sent.sort(), ["asari", "bankei", "kamui", "kokusai", "kurodake", "mount-racey", "nayoro-piyashiri", "sanlaiva"]);
 });
-
 test("additional live facilities stay in shadow without the existing live mode", async (t) => {
   const env = { MODE: "shadow", LIVE_FACILITIES_ADDITIONAL: "nayoro-piyashiri,sanlaiva" };
   const run = fixture(t, env, () => assert.fail("shadow attempted GitHub"));
@@ -172,27 +153,58 @@ test("additional live facilities stay in shadow without the existing live mode",
   assert.equal(run.requests.length, 0);
 });
 
-test("Kamui starts at 07:00 and dispatches another slot only after an unpublished result", async (t) => {
-  for (const [marker, expected] of [["Official data saved", 1], ["Official data withheld", 2]]) {
-    await t.test(marker, async (t) => {
-      const slots = [];
-      const run = fixture(t, {
-        MODE: "live", LIVE_FACILITIES_ADDITIONAL: "kamui", GITHUB_DISPATCH_TOKEN: "fixture",
-      }, (call) => {
+test("confirmed, withheld, failed, and partial outcomes choose the correct later slots", async (t) => {
+  for (const [facility, firstOutcome, expected] of [
+    ["kamui", "saved", ["06:45"]],
+    ["kamui", "withheld", ["06:45", "07:00"]],
+    ["kamui", "failed", ["06:45", "07:00"]],
+    ["bankei", "partial", ["06:45", "07:00"]],
+    ["nayoro-piyashiri", "saved", ["06:45", "09:00", "09:30"]],
+    ["mount-racey", "saved", ["06:45", "08:15", "09:00", "09:30"]],
+    ["kokusai", "withheld", ["06:45", "07:00", "08:15", "09:15"]],
+  ]) {
+    await t.test(`${facility}: ${firstOutcome}`, async (t) => {
+      const sent = [];
+      const run = fixture(t, { MODE: "live", LIVE_FACILITIES: facility, GITHUB_DISPATCH_TOKEN: "fixture" }, (call) => {
         if (call.method === "POST") {
-          slots.push(call.body.inputs.slot);
-          return Response.json({workflow_run_id: slots.length});
+          sent.push(call.body.inputs.slot.split("/")[2]);
+          return Response.json({workflow_run_id: sent.length});
         }
+        const outcome = sent.length === 1 ? firstOutcome : "saved";
         if (call.url.pathname.endsWith("/jobs")) {
-          return Response.json({jobs:[{conclusion:"success",steps:[{name:marker,conclusion:"success"}]}]});
+          const markers = outcome === "partial" ? ["Official data saved", "Bankei readings still pending"]
+            : outcome === "withheld" ? ["Official data withheld"] : ["Official data saved"];
+          return Response.json({jobs: [{conclusion: "success", steps: markers.map(name => ({name, conclusion: "success"}))}]});
         }
-        return Response.json({status:"completed",conclusion:"success"});
+        return Response.json({status: "completed", conclusion: outcome === "failed" ? "failure" : "success"});
       });
-      const start = Date.parse("2026-12-13T07:00:00+09:00");
-      await run.tick(start);
-      await run.tick(start + minute);
-      await run.tick(start + 25 * minute);
-      assert.deepEqual(slots, ["2026-12-13/kamui/07:00", "2026-12-13/kamui/07:25"].slice(0, expected));
+      for (const minutes of [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165]) {
+        await run.tick(scheduled + minutes * minute);
+        await run.tick(scheduled + (minutes + 1) * minute);
+      }
+      assert.deepEqual(sent, expected);
     });
   }
+});
+
+test("the next slot starts after a missed cron window but waits for an in-flight acquisition", async (t) => {
+  const sent = [];
+  let completed = false;
+  const run = fixture(t, { MODE: "live", LIVE_FACILITIES: "kamui", GITHUB_DISPATCH_TOKEN: "fixture" }, (call) => {
+    if (call.method === "POST") {
+      sent.push(call.body.inputs.slot.split("/")[2]);
+      return Response.json({workflow_run_id: sent.length});
+    }
+    if (call.url.pathname.endsWith("/jobs")) {
+      return Response.json({jobs: [{conclusion: "success", steps: [{name: "Official data withheld", conclusion: "success"}]}]});
+    }
+    return Response.json({status: completed ? "completed" : "in_progress", conclusion: "success"});
+  });
+  await run.tick(scheduled + 15 * minute);
+  await run.tick(scheduled + 30 * minute);
+  assert.deepEqual(sent, ["07:00"]);
+  completed = true;
+  await run.tick(scheduled + 31 * minute);
+  await run.tick(scheduled + 32 * minute);
+  assert.deepEqual(sent, ["07:00", "07:15"]);
 });

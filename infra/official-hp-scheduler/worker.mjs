@@ -1,10 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
-import { dueSlots, precedingPublicationCheck, retryAfter, timeZoneOffset } from "./schedule.mjs";
+import { dueSlots, isRefreshSlot, retryAfter, timeZoneOffset } from "./schedule.mjs";
 import { githubClient } from "./github.mjs";
 
 const minute = 60_000;
 const retention = 7 * 24 * 60 * minute;
 const monitorWindow = 45 * minute;
+const pending = new Set(["ready", "retry", "sending", "accepted", "running", "reconcile"]);
 
 export default {
   async scheduled(event, env) {
@@ -98,17 +99,18 @@ export class Scheduler extends DurableObject {
         this.update(slot, "expired", now);
         return;
       }
-      const predecessor = precedingPublicationCheck(slot);
-      if (predecessor) {
-        const [previous] = this.sql.exec("SELECT state, result FROM slots WHERE key = ?", predecessor).toArray();
-        if (!previous || ["ready", "retry", "sending", "accepted", "running", "reconcile"].includes(previous.state)) {
-          this.update(slot, slot.state, now + minute, { reason: "awaiting_preceding_result" });
-          return;
-        }
-        if (previous.state !== "complete" || previous.result !== "withheld") {
-          this.update(slot, "complete", now, { result: "skipped", reason: "preceding_result_not_withheld" });
-          return;
-        }
+      const dayKey = slot.key.slice(0, -5);
+      const previous = this.sql.exec(
+        "SELECT state, result FROM slots WHERE key >= ? AND key < ?",
+        dayKey, slot.key,
+      ).toArray();
+      if (!isRefreshSlot(slot) && previous.some(({ result }) => result === "saved_or_duplicate")) {
+        this.update(slot, "complete", now, { result: "skipped", reason: "today_already_saved" });
+        return;
+      }
+      if (previous.some(({ state }) => pending.has(state))) {
+        this.update(slot, slot.state, now + minute, { reason: "awaiting_preceding_result" });
+        return;
       }
       await this.dispatch(slot, client, now);
       return;

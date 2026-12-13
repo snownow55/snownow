@@ -3,11 +3,12 @@ import { createClient } from "@supabase/supabase-js";
 import { collectOfficialConditions, createCollectionStore, parseSourceApprovals, type CollectionStore, type FailureCode } from "../lib/official-collector.ts";
 import { facilityAdapter } from "../lib/official-facility-adapters.ts";
 import { productionReportResolver } from "./official-hp-supplements.ts";
-import { validateProductionConfiguration } from "./official-production-preflight.ts";
+import { runProductionPreflight, validateProductionConfiguration } from "./official-production-preflight.ts";
 
 const projectRef = "rtgqyctqjfoercdymssd";
 const productionOrigin = "https://" + projectRef + ".supabase.co";
 const hpSourceAllowlist = {
+  1: "https://www.sapporo-kokusai.jp/",
   2: "https://www.rinyu.co.jp/kurodake/",
   3: "https://suntec.yubari-mountracey.com/weather_traffic_test/",
   4: "https://www.nayoro.co.jp/piyashiri/",
@@ -17,6 +18,7 @@ const hpSourceAllowlist = {
   8: "https://www.kamui-skilinks.com/",
 } as const;
 const targets = {
+  kokusai: { resortId: 11, sourceId: 1, key: "sapporo-kokusai-html" },
   kurodake: { resortId: 26, sourceId: 2, key: "kurodake-published-html" },
   "mount-racey": { resortId: 4, sourceId: 3, key: "mount-racey-html" },
   "nayoro-piyashiri": { resortId: 35, sourceId: 4, key: "nayoro-piyashiri-html" },
@@ -60,6 +62,7 @@ export async function collectProductionHp(
 ) {
   const { target, adapter, approval } = config;
   let withheld = false;
+  const bankei = { fieldsPending: false };
   let acquisitionFailure: FailureCode | null = null;
   const [result] = await collectOfficialConditions([approval], {
     async loadSource(id) {
@@ -68,21 +71,25 @@ export async function collectProductionHp(
         && row.adapter_key === target.key && row.source_url === adapter.url ? row : null;
     },
     async store(source, observation) {
-      if (target.key === "asari-report-pdf" && observation.failure_code) acquisitionFailure = observation.failure_code;
+      if (observation.failure_code) acquisitionFailure = observation.failure_code;
       if (observation.status !== "success" || (!observation.observed_at && !observation.published_at && target.key !== "bankei-html")) {
-        withheld = target.sourceId <= 3 || ["missing", "stale"].includes(observation.status);
+        withheld = ["missing", "stale", "success"].includes(observation.status);
         throw new Error("HP_READING_WITHHELD");
       }
+      bankei.fieldsPending = target.key === "bankei-html" && (observation.temperature_c === null || observation.snow_depth_cm === null);
       return store.store(source, observation);
     },
   }, options);
   if (acquisitionFailure) return { id: approval.id, result: "acquisition_error" as const, failure: acquisitionFailure };
-  return withheld ? { id: approval.id, result: "withheld" as const } : result;
+  if (withheld) return { id: approval.id, result: "withheld" as const };
+  return bankei.fieldsPending && ["saved", "duplicate"].includes(result.result)
+    ? { ...result, bankeiFieldsPending: true } : result;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   async function main() {
     const config = productionHpConfiguration(process.env, process.argv[2] ?? "");
+    if (config.target.sourceId === 1) await runProductionPreflight(process.env);
     const client = createClient(productionOrigin, config.key, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       global: {

@@ -1,13 +1,19 @@
+const hpWorkflow = "collect-official-hp-manual.yml";
+const morningChecks = ["06:45", "07:00", "07:15", "07:30", "07:45", "08:00", "08:15", "08:30"];
+
 export const schedule = [
-  { facility: "kokusai", workflow: "collect-official-kokusai.yml", times: ["07:12", "08:18", "09:12"] },
-  { facility: "kurodake", workflow: "collect-official-hp-manual.yml", times: ["07:35", "08:15", "08:45"] },
-  { facility: "mount-racey", workflow: "collect-official-hp-manual.yml", times: ["07:00", "08:00", "08:45"] },
-  { facility: "nayoro-piyashiri", workflow: "collect-official-hp-manual.yml", times: ["07:00", "07:25", "08:15"], retryOnlyIfWithheld: true },
-  { facility: "sanlaiva", workflow: "collect-official-hp-manual.yml", times: ["07:25", "08:00", "08:45"], retryOnlyIfWithheld: true },
-  { facility: "bankei", workflow: "collect-official-hp-manual.yml", times: ["06:50", "07:20", "08:30", "10:30"], retryOnlyIfWithheld: true },
-  { facility: "asari", workflow: "collect-official-hp-manual.yml", times: ["07:20", "08:00", "08:35"], retryOnlyIfWithheld: true },
-  { facility: "kamui", workflow: "collect-official-hp-manual.yml", times: ["07:00", "07:25", "08:20"], retryOnlyIfWithheld: true },
-];
+  { facility: "kokusai", workflow: "collect-official-kokusai.yml", refresh: ["08:15", "09:15"] },
+  { facility: "kurodake", refresh: ["08:15", "08:45"] },
+  { facility: "mount-racey", refresh: ["08:15", "09:00", "09:30"] },
+  { facility: "nayoro-piyashiri", refresh: ["09:00", "09:30"] },
+  { facility: "sanlaiva" },
+  { facility: "asari" },
+  { facility: "bankei", followUp: ["09:00", "09:30"] },
+  { facility: "kamui" },
+].map(({ facility, workflow = hpWorkflow, refresh = [], followUp = [] }) => ({
+  facility, workflow, refresh,
+  times: [...new Set([...morningChecks, ...followUp, ...refresh])].sort(),
+}));
 
 const minute = 60_000;
 const day = 24 * 60 * minute;
@@ -33,11 +39,7 @@ export function retryAfter(response, attempts, now) {
   return now + Math.max(delay, [1, 3, 5][attempts - 1] * minute);
 }
 
-
-export function precedingPublicationCheck(slot, entries = schedule) {
-  const entry = entries.find(({ facility }) => facility === slot.facility);
-  if (!entry?.retryOnlyIfWithheld) return null;
-  const [date, facility, time] = slot.key.split("/");
-  const index = entry.times.indexOf(time);
-  return index > 0 ? [date, facility, entry.times[index - 1]].join("/") : null;
+export function isRefreshSlot(slot) {
+  const time = slot.key.split("/")[2];
+  return schedule.find(({ facility }) => facility === slot.facility)?.refresh.includes(time) === true;
 }

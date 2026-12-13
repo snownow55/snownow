@@ -4,6 +4,8 @@ import { collectProductionHp, productionHpConfiguration } from "../scripts/colle
 import type { CollectionStore } from "../lib/official-collector.ts";
 
 const mountUrl = "https://suntec.yubari-mountracey.com/weather_traffic_test/";
+const kokusaiUrl = "https://www.sapporo-kokusai.jp/";
+const bankeiUrl = "https://www.bankei.co.jp/";
 const kurodakeUrl = "https://www.rinyu.co.jp/kurodake/";
 const env = {
   OFFICIAL_HP_PRODUCTION_APPROVED: "true",
@@ -22,9 +24,10 @@ test("production HP rejects development, disabled approval, multiple sources and
   assert.throws(() => productionHpConfiguration({ ...env, OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 2: mountUrl }) }, "mount-racey"), /SINGLE_SOURCE/);
 });
 
-async function exercise(facility: "mount-racey" | "kurodake", body: string, resortId?: number) {
-  const url = facility === "mount-racey" ? mountUrl : kurodakeUrl;
-  const sourceId = facility === "mount-racey" ? 3 : 2;
+const sources = { "mount-racey": [3, mountUrl], kurodake: [2, kurodakeUrl], kokusai: [1, kokusaiUrl], bankei: [7, bankeiUrl] } as const;
+
+async function exercise(facility: keyof typeof sources, body: string, resortId?: number, status = 200) {
+  const [sourceId, url] = sources[facility];
   const config = productionHpConfiguration({ ...env, OFFICIAL_APPROVED_SOURCES: JSON.stringify({ [sourceId]: url }) }, facility);
   const rows: Parameters<CollectionStore["store"]>[1][] = [];
   let calls = 0;
@@ -37,7 +40,7 @@ async function exercise(facility: "mount-racey" | "kurodake", body: string, reso
   }, { now: () => fetched, request: async address => {
     assert.equal(address, url);
     calls++;
-    return new Response(body, { headers: { "content-type": "text/html" } });
+    return new Response(body, { status, headers: { "content-type": "text/html" } });
   } });
   return { result, rows, calls };
 }
@@ -82,4 +85,32 @@ test("Kurodake accepts current seasonal snow with an observation time and no pub
     assert.equal(noCurrentTimestamp.result.result, "withheld");
     assert.deepEqual(noCurrentTimestamp.rows, []);
   }
+});
+
+test("Kokusai's existing source preserves its value and does not store an undated or previous-day report", async () => {
+  const config = productionHpConfiguration({ ...env, OFFICIAL_HP_USE_SHARED_ALLOWLIST: "true",
+    OFFICIAL_APPROVED_SOURCES: JSON.stringify({ 1: kokusaiUrl }) }, "kokusai");
+  assert.equal(config.target.sourceId, 1);
+  assert.throws(() => productionHpConfiguration({ ...env, OFFICIAL_HP_USE_SHARED_ALLOWLIST: "true" }, "kokusai"), /SINGLE_SOURCE/);
+  const report = '<section id="toprealtime"><p>2026年12月6日7時現在</p><p>−6℃</p><p>TEMPERATURE</p><p>気温</p></section>';
+  const current = await exercise("kokusai", report);
+  assert.equal(current.result.result, "saved");
+  assert.equal(current.rows[0].temperature_c, -6);
+  for (const html of [report.replace("6日", "5日"), "<html></html>"]) {
+    const previous = await exercise("kokusai", html);
+    assert.equal(previous.result.result, "withheld");
+    assert.deepEqual(previous.rows, []);
+  }
+  const unavailable = await exercise("kokusai", "<html></html>", undefined, 503);
+  assert.deepEqual(unavailable.result, { id: 1, result: "acquisition_error", failure: "http" });
+});
+
+test("Bankei reports that an independent reading is pending until both usable values exist", async () => {
+  const report = '<div class="slope_information"><ul><li>気温</li><li>−4℃</li>%DEPTH%</ul><p>発表日時：2026/12/6 7:00</p></div>';
+  const partial = await exercise("bankei", report.replace("%DEPTH%", ""));
+  assert.deepEqual(partial.result, { id: 7, result: "saved", bankeiFieldsPending: true });
+  assert.equal(partial.rows[0].snow_depth_cm, null);
+  const complete = await exercise("bankei", report.replace("%DEPTH%", "<li>積雪</li><li>0cm</li>"));
+  assert.deepEqual(complete.result, { id: 7, result: "saved" });
+  assert.equal(complete.rows[0].snow_depth_cm, 0);
 });
