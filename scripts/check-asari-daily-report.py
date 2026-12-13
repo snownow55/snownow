@@ -29,6 +29,22 @@ def run(*command):
     return subprocess.run(command, capture_output=True, check=True, text=True, timeout=8).stdout
 
 
+def vertical_offset(page):
+    # Scanned copies shift within the page. Anchor against the first report-table
+    # rule, which spans both the summit and base columns.
+    gray = page.convert("L")
+    width, height = gray.size
+    left, right = round(75 * width / 814), round(745 * width / 814)
+    rows = []
+    for y in range(round(162 * height / 1150), round(185 * height / 1150)):
+        dark = sum(gray.crop((left, y, right, y + 1)).histogram()[:128])
+        if dark >= (right - left) * 0.9:
+            rows.append(y)
+    if not rows or any(after - before > 1 for before, after in zip(rows, rows[1:])):
+        raise ValueError("Report table alignment is ambiguous")
+    return rows[0] - round(169.4 * height / 1150)
+
+
 def inspect_report(pdf, checked_at):
     with TemporaryDirectory() as directory:
         root = Path(directory)
@@ -41,13 +57,14 @@ def inspect_report(pdf, checked_at):
         with Image.open(images[0]) as page:
             if not (2400 <= page.width <= 2600 and 3400 <= page.height <= 3650):
                 raise ValueError("Unexpected report image dimensions")
+            offset = vertical_offset(page)
             cells = {}
             for name, box in CELLS.items():
                 left, top, right, bottom = box
                 crop = root / (name + ".png")
                 page.crop((
-                    round(left * page.width / 814), round(top * page.height / 1150),
-                    round(right * page.width / 814), round(bottom * page.height / 1150),
+                    round(left * page.width / 814), round(top * page.height / 1150) + offset,
+                    round(right * page.width / 814), round(bottom * page.height / 1150) + offset,
                 )).save(crop)
                 numeric = name.endswith(("_depth", "_temp"))
                 options = ("-c", "tessedit_char_whitelist=-0123456789.") if numeric else ()

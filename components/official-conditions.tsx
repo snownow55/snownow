@@ -3,10 +3,10 @@ import { useLanguage } from "@/components/language-provider";
 
 import { isCurrentOfficial, officialStatusLabel, type OfficialCondition } from "@/lib/official-conditions";
 
-export function OfficialConditions({ condition, now }: { condition?: OfficialCondition; now?: Date | null }) {
+export function OfficialConditions({ condition, now, loading }: { condition?: OfficialCondition; now?: Date | null; loading?: boolean }) {
   const { t, locale } = useLanguage();
   const current = !!condition && !!now && isCurrentOfficial(condition, now);
-  const status = condition && !now ? "未取得" : officialStatusLabel(condition, now ?? new Date());
+  const status = loading && !condition ? "読み込み中…" : condition && !now ? "未取得" : officialStatusLabel(condition, now ?? new Date());
   const last24Hours = current && condition.snowfall_period === "24時間";
   const fields: [string, string][] = [
     [last24Hours ? "24時間降雪量" : "新雪量", current && condition.new_snow_cm !== null
@@ -17,7 +17,7 @@ export function OfficialConditions({ condition, now }: { condition?: OfficialCon
   ];
   if (current && condition.official_snow_quality?.trim()) fields.push(["公式雪質", t(condition.official_snow_quality)]);
   const showTime = (time: string) => <time dateTime={time}>{new Date(time).toLocaleString(locale === "ja" ? "ja-JP" : "en", { timeZone: "Asia/Tokyo" })}</time>;
-  return <div role="group" aria-label={t("朝の公式情報")}>
+  return <div role="group" aria-label={t("朝の公式情報")} aria-busy={loading || undefined}>
     {status && <p className="mb-2 text-xs text-slate-500">{t(status)}</p>}
     <dl className="grid grid-cols-2 gap-2">
       {fields.map(([label, value]) => <div key={label} className="min-w-0 rounded-lg bg-brand-soft px-3 py-2">
@@ -44,16 +44,17 @@ export function OfficialConditions({ condition, now }: { condition?: OfficialCon
   </div>;
 }
 
-export function OfficialConditionsSection({ condition, now, error }: {
+export function OfficialConditionsSection({ condition, now, error, loading }: {
   condition?: OfficialCondition;
   now?: Date | null;
   error?: string;
+  loading?: boolean;
 } = {}) {
   const { t } = useLanguage();
   return <section aria-label={t("朝のコンディション（公式情報）")} className="ui-card my-5 p-4">
     <h2 className="mb-2 font-bold">{t("朝のコンディション（公式情報）")}</h2>
     {error ? <p role="alert" className="mb-3 text-xs text-red-700">{t(error)}</p>
-      : !condition && <p className="mb-3 text-xs leading-relaxed text-slate-600">{t("公式情報は未取得です。現地投稿・架空サンプルからの補完は行っていません。")}</p>}
-    <OfficialConditions condition={condition} now={now} />
+      : !loading && !condition && <p className="mb-3 text-xs leading-relaxed text-slate-600">{t("公式情報は未取得です。現地投稿・架空サンプルからの補完は行っていません。")}</p>}
+    <OfficialConditions condition={condition} now={now} loading={loading} />
   </section>;
 }

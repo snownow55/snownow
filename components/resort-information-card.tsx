@@ -17,14 +17,14 @@ function ResortActions({ resort, returnTo }: { resort: Resort; returnTo?: string
 }
 
 // Official data remains separate from user posts and their classifications.
-export function MorningResortCard({ resort, returnTo, condition, now }: { resort: Resort; returnTo?: string; condition?: OfficialCondition; now?: Date | null }) {
+export function MorningResortCard({ resort, returnTo, condition, now, loading }: { resort: Resort; returnTo?: string; condition?: OfficialCondition; now?: Date | null; loading?: boolean }) {
   const { t, resortName } = useLanguage();
   return <article aria-labelledby={`resort-${resort.id}`} className="ui-card min-w-0 p-4">
     <div className="mb-3">
       <p className="mb-1 text-[10px] font-semibold text-brand">{t("公式情報・無料")}</p>
       <h3 id={`resort-${resort.id}`} className="text-base font-bold leading-snug break-words">{resortName(resort)}</h3>
     </div>
-    <OfficialConditions condition={condition} now={now} />
+    <OfficialConditions condition={condition} now={now} loading={loading} />
     <Link href={resortDetailUrl(resort.name, returnTo)}
       className="ui-primary mt-3 w-full min-w-0 px-2 text-xs leading-relaxed break-words sm:text-sm">
       {t("今のゲレンデコンディションを見る")}

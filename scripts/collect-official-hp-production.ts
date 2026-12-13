@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
-import { collectOfficialConditions, createCollectionStore, parseSourceApprovals, type CollectionStore } from "../lib/official-collector.ts";
+import { collectOfficialConditions, createCollectionStore, parseSourceApprovals, type CollectionStore, type FailureCode } from "../lib/official-collector.ts";
 import { facilityAdapter } from "../lib/official-facility-adapters.ts";
 import { productionReportResolver } from "./official-hp-supplements.ts";
 import { validateProductionConfiguration } from "./official-production-preflight.ts";
@@ -60,6 +60,7 @@ export async function collectProductionHp(
 ) {
   const { target, adapter, approval } = config;
   let withheld = false;
+  let acquisitionFailure: FailureCode | null = null;
   const [result] = await collectOfficialConditions([approval], {
     async loadSource(id) {
       const row = await store.loadSource(id);
@@ -67,6 +68,7 @@ export async function collectProductionHp(
         && row.adapter_key === target.key && row.source_url === adapter.url ? row : null;
     },
     async store(source, observation) {
+      if (target.key === "asari-report-pdf" && observation.failure_code) acquisitionFailure = observation.failure_code;
       if (observation.status !== "success" || (!observation.observed_at && !observation.published_at && target.key !== "bankei-html")) {
         withheld = target.sourceId <= 3 || ["missing", "stale"].includes(observation.status);
         throw new Error("HP_READING_WITHHELD");
@@ -74,6 +76,7 @@ export async function collectProductionHp(
       return store.store(source, observation);
     },
   }, options);
+  if (acquisitionFailure) return { id: approval.id, result: "acquisition_error" as const, failure: acquisitionFailure };
   return withheld ? { id: approval.id, result: "withheld" as const } : result;
 }
 

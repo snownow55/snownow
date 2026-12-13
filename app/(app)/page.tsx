@@ -245,7 +245,7 @@ function Home() {
                 <h3 className="mb-3 font-bold">{regionName(region)}{preferences.codes.includes(region.code) && <span className="ml-2 text-xs font-normal text-brand">{t("登録エリア")}</span>}</h3>
                 <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   {visible.map((resort) => tab === "morning"
-                    ? <MorningResortCard key={resort.name} resort={resort} returnTo={returnTo} condition={official.rows.find((row) => row.resort_id === resort.id)} now={official.now} />
+                    ? <MorningResortCard key={resort.name} resort={resort} returnTo={returnTo} condition={official.rows.find((row) => row.resort_id === resort.id)} now={official.now} loading={official.loading} />
                     : <ResortLiveCard key={resort.name} resort={resort} returnTo={returnTo} summary={summaries.get(resort.name)} postsLoading={postsLoading} postsError={postsError}
                       authors={reactions.authors} reactions={reactions.rows} onReaction={reactions.update} />)}
                 </div>

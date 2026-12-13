@@ -138,7 +138,7 @@ function ResortPageContent() {
 
         <PrototypeNotice />
 
-        <OfficialConditionsSection condition={official.rows.find(row => row.resort_id === resort?.id)} now={official.now} error={official.error} />
+        <OfficialConditionsSection condition={official.rows.find(row => row.resort_id === resort?.id)} now={official.now} loading={official.loading} error={official.error} />
 
         <div className="mb-4 flex items-center justify-between">
           <h2 className="font-semibold">

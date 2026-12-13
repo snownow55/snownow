@@ -6,6 +6,7 @@ export function useOfficialConditions(enabled: boolean) {
   const [rows, setRows] = useState<OfficialCondition[]>([]);
   const [now, setNow] = useState<Date | null>(null);
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
@@ -14,8 +15,8 @@ export function useOfficialConditions(enabled: boolean) {
       const revision = ++request;
       setNow(new Date());
       loadOfficialConditions(supabase).then(
-        (data) => { if (active && revision === request) { setRows(data); setError(""); } },
-        () => { if (active && revision === request) { setRows([]); setError("公式情報を取得できませんでした。"); } },
+        (data) => { if (active && revision === request) { setRows(data); setError(""); setLoaded(true); } },
+        () => { if (active && revision === request) { setRows([]); setError("公式情報を取得できませんでした。"); setLoaded(true); } },
       );
     }
     refresh();
@@ -25,5 +26,5 @@ export function useOfficialConditions(enabled: boolean) {
     window.addEventListener("focus", refresh);
     return () => { active = false; clearInterval(timer); clearInterval(refreshTimer); window.removeEventListener("focus", refresh); };
   }, [enabled]);
-  return { rows, now, error };
+  return { rows, now, error, loading: enabled && !loaded };
 }

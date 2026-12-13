@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { inspectBankeiConditions } from "../lib/official-facility-adapters.ts";
 import { japanDate } from "../lib/official-conditions.ts";
-import type { OfficialReportResolver } from "../lib/official-collector.ts";
+import { CollectionFailure, type OfficialReportResolver } from "../lib/official-collector.ts";
 
 const run = promisify(execFile);
 const asariOrigin = "https://asari-ski.com";
@@ -30,7 +30,7 @@ async function asariReport(url: string, fetched: Date, request: typeof fetch) {
     headers: { Accept: "application/pdf" } });
   if (!pdf.ok || !pdf.body || !/^application\/pdf(?:;|$)/i.test(pdf.headers.get("content-type") ?? "")) {
     void pdf.body?.cancel().catch(() => {});
-    throw new Error("Official report response invalid");
+    throw new CollectionFailure(pdf.ok ? "invalid_response" : "http");
   }
   const reader = pdf.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -40,7 +40,7 @@ async function asariReport(url: string, fetched: Date, request: typeof fetch) {
       const part = await reader.read();
       if (part.done) break;
       length += part.value.byteLength;
-      if (length > reportLimit) throw new Error("Official report exceeds size limit");
+      if (length > reportLimit) throw new CollectionFailure("invalid_response");
       chunks.push(part.value);
     }
   } finally {
@@ -59,6 +59,8 @@ async function asariReport(url: string, fetched: Date, request: typeof fetch) {
     const summit = report.stations?.find((station: { location_kind?: string; status?: string }) =>
       station.location_kind === "summit" && station.status === "success");
     return summit ? { ...summit, observed_at: report.report_at } : null;
+  } catch {
+    throw new CollectionFailure("invalid_response");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

@@ -11,7 +11,7 @@ type Observation = Omit<OfficialObservationInput, "fetched_at"> & {
   failure_code: FailureCode | null;
   reference_url?: string;
 };
-type FailureCode = "timeout" | "network" | "http" | "invalid_response";
+export type FailureCode = "timeout" | "network" | "http" | "invalid_response";
 export type StoreResult = "saved" | "duplicate" | "superseded" | "permission_changed";
 export type CollectionStore = {
   loadSource(id: number): Promise<CollectorSource | null>;
@@ -46,7 +46,7 @@ type CollectionResult = {
   failure?: FailureCode;
 };
 type JsonObject = Record<string, unknown>;
-class CollectionFailure extends Error {
+export class CollectionFailure extends Error {
   readonly code: FailureCode;
 
   constructor(code: FailureCode) {
