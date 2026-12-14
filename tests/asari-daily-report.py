@@ -1,0 +1,50 @@
+"""Offline regression checks. Optionally supply the original December 12-14 PDFs."""
+import runpy
+import sys
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+ocr = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/check-asari-daily-report.py"))
+reports = {
+    "20261212074517": ("07:23", -6, 80, -3, 40),
+    "20261213080506": ("07:56", -7, 80, -4, 40),
+    "20261214080452": ("07:28", -10, 90, -6, 40),
+}
+
+
+class WeatherGrid(unittest.TestCase):
+    def test_moving_grid_and_missing_boundary(self):
+        for left, top in [(225, 517), (224, 532), (234, 436), (135, 345), (315, 640)]:
+            with self.subTest(top=top):
+                page = Image.new("L", (2482, 3510), "white")
+                draw = ImageDraw.Draw(page)
+                for y in (0, 93, 172, 265, 358, 451, 544, 637):
+                    draw.line((left, top + y, left + 2060, top + y), fill=0, width=3)
+                for x in (0, 673, 1406, 2060):
+                    draw.line((left + x, top, left + x, top + 637), fill=0, width=3)
+                boxes = ocr["report_boxes"](page)
+                self.assertEqual(boxes["peak_temp"], (left + 683, top + 274, left + 1396, top + 349))
+                self.assertEqual(boxes["base_depth"], (left + 1416, top + 460, left + 2050, top + 535))
+                draw.rectangle((left, top + 262, left + 2060, top + 268), fill=255)
+                with self.assertRaises(ValueError):
+                    ocr["report_boxes"](page)
+
+
+def verify_pdf(path):
+    stamp, peak, depth, base, base_depth = reports[path.stem]
+    day = datetime.strptime(path.stem[:8], "%Y%m%d").date()
+    checked = datetime.fromisoformat(f"{day}T09:00:00+09:00")
+    result = ocr["inspect_report"](path, checked)
+    assert result["report_at"] == f"{day}T{stamp}:00+09:00"
+    assert [(s["location_kind"], s["temperature"]["value"], s["snow_depth"]["value"])
+            for s in result["stations"]] == [("summit", peak, depth), ("base", base, base_depth)]
+    print(path.name, "OK")
+
+
+if __name__ == "__main__":
+    for filename in sys.argv[1:]:
+        verify_pdf(Path(filename))
+    unittest.main(argv=sys.argv[:1])

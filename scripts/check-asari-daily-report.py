@@ -1,4 +1,4 @@
-"""Probe the current bilingual, single-image Asari daily report in development."""
+"""Extract verified measurements from the bilingual Asari daily report."""
 
 import argparse
 import json
@@ -9,40 +9,94 @@ import subprocess
 from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
 
-from PIL import Image, ImageOps
-
-# Coordinates are relative to the 2026–27 report's A4 layout, scaled to 814×1150.
-CELLS = {
-    "title": (230, 65, 610, 105),
-    "time": (305, 137, 520, 168),
-    "stations": (319, 202, 719, 222),
-    "temp_label": (165, 264, 277, 285),
-    "peak_temp": (387, 260, 443, 283),
-    "base_temp": (614, 260, 678, 283),
-    "depth_label": (165, 322, 276, 345),
-    "peak_depth": (387, 322, 443, 346),
-    "base_depth": (614, 322, 678, 346),
-}
+from PIL import Image, ImageFilter, ImageOps
 
 
 def run(*command):
     return subprocess.run(command, capture_output=True, check=True, text=True, timeout=8).stdout
 
 
-def vertical_offset(page):
-    # Scanned copies shift within the page. Anchor against the first report-table
-    # rule, which spans both the summit and base columns.
-    gray = page.convert("L")
-    width, height = gray.size
-    left, right = round(75 * width / 814), round(745 * width / 814)
-    rows = []
-    for y in range(round(162 * height / 1150), round(185 * height / 1150)):
-        dark = sum(gray.crop((left, y, right, y + 1)).histogram()[:128])
-        if dark >= (right - left) * 0.9:
-            rows.append(y)
-    if not rows or any(after - before > 1 for before, after in zip(rows, rows[1:])):
-        raise ValueError("Report table alignment is ambiguous")
-    return rows[0] - round(169.4 * height / 1150)
+def rules(image, vertical=False):
+    """Find the centres of long, thick rules, ignoring isolated text strokes."""
+    if vertical:
+        image = image.transpose(Image.Transpose.TRANSPOSE)
+    bands = []
+    for y in range(image.height):
+        dark = sum(image.crop((0, y, image.width, y + 1)).histogram()[:128])
+        if dark < image.width * (0.92 if vertical else 0.58):
+            continue
+        if not bands or y > bands[-1][1] + 2:
+            bands.append([y, y])
+        else:
+            bands[-1][1] = y
+    return [(a + b) // 2 for a, b in bands if b - a <= 10]
+
+
+def report_boxes(page):
+    # The scan moves on both axes. Locate the whole weather grid before
+    # interpreting any individual line as a section boundary.
+    width, height = page.size
+    lines = rules(page.crop((0, 0, width, height * 2 // 5)))
+    candidates = []
+    for i in range(len(lines) - 7):
+        grid = lines[i:i + 8]
+        gaps = [b - a for a, b in zip(grid, grid[1:])]
+        if all(0.020 * height < gap < 0.031 * height for gap in gaps):
+            candidates.append(grid)
+    if len(candidates) != 1:
+        raise ValueError("Ambiguous weather table")
+    grid = candidates[0]
+    row_height = (grid[-1] - grid[0]) / 7
+    boxes = {}
+    for row, label in [(1, "station"), (3, "temp"), (5, "depth")]:
+        top, bottom = grid[row] + 9, grid[row + 1] - 9
+        columns = rules(page.crop((0, top - 5, width, bottom + 5)), vertical=True)
+        if len(columns) != 4 or not all(0.23 * width < b - a < 0.33 * width
+                                        for a, b in zip(columns, columns[1:])):
+            raise ValueError("Unexpected weather columns")
+        left, divider, middle, right = columns
+        if label == "station":
+            centre = (left + right) / 2
+
+            def heading(above, below):
+                return (round(centre - 5.5 * row_height), round(grid[0] - above * row_height),
+                        round(centre + 5.5 * row_height), round(grid[0] - below * row_height))
+
+            boxes["title"] = heading(3.27, 2.25)
+            boxes["time"] = heading(0.96, 0.08)
+            boxes["stations"] = (divider + 10, top, right - 10, bottom)
+            continue
+        # English text follows the bilingual label's separator.
+        boxes[label + "_label"] = (round(left + 0.42 * (divider - left)), top, divider - 10, bottom)
+        for station, a, b in [("peak", divider, middle), ("base", middle, right)]:
+            boxes[station + "_" + label] = (a + 10, top, b - 10, bottom)
+    return boxes
+
+
+def read_cell(cell, path, numeric, verify):
+    # Ignore isolated scanner specks when finding the bounding box, but
+    # recognize the original pixels so thin minus signs survive.
+    bounds = ImageOps.invert(cell.filter(ImageFilter.MedianFilter(3))).getbbox()
+    if not bounds:
+        return ""
+    cell = cell.crop(bounds)
+    options = ("-c", "tessedit_char_whitelist=-0123456789.") if numeric else ()
+
+    def recognize(scale):
+        resized = cell.resize((round(cell.width * scale), round(cell.height * scale)), Image.Resampling.LANCZOS)
+        ImageOps.expand(resized, border=16, fill=255).save(path)
+        return run("tesseract", str(path), "stdout", "-l", "eng", "--psm", "7", *options).strip()
+
+    first = recognize(1)
+    if not verify:
+        return first
+    second = recognize(1.4)
+    if first and first == second:
+        return first
+    third = recognize(2)
+    if numeric and len({v.startswith("-") for v in (first, second, third) if v}) > 1:
+        return ""
+    return third if third in (first, second) else ""
 
 
 def inspect_report(pdf, checked_at):
@@ -57,28 +111,16 @@ def inspect_report(pdf, checked_at):
         with Image.open(images[0]) as page:
             if not (2400 <= page.width <= 2600 and 3400 <= page.height <= 3650):
                 raise ValueError("Unexpected report image dimensions")
-            offset = vertical_offset(page)
+            gray = page.convert("L")
             cells = {}
-            for name, box in CELLS.items():
-                left, top, right, bottom = box
-                crop = root / (name + ".png")
-                page.crop((
-                    round(left * page.width / 814), round(top * page.height / 1150) + offset,
-                    round(right * page.width / 814), round(bottom * page.height / 1150) + offset,
-                )).save(crop)
+            for name, box in report_boxes(gray).items():
                 numeric = name.endswith(("_depth", "_temp"))
-                options = ("-c", "tessedit_char_whitelist=-0123456789.") if numeric else ()
-                primary = run("tesseract", str(crop), "stdout", "-l", "eng", "--psm", "7", *options).strip()
-                if numeric or name == "time":
-                    with Image.open(crop) as cell:
-                        ImageOps.expand(cell, border=12, fill=255).save(crop)
-                    repeated = run("tesseract", str(crop), "stdout", "-l", "eng", "--psm", "7", *options).strip()
-                    if primary != repeated:
-                        primary = ""
-                cells[name] = primary
+                cells[name] = read_cell(gray.crop(box), root / "cell.png", numeric, numeric or name == "time")
 
-    if (cells["title"] != "ASARI SNOW RESORT" or not re.search(r"\bPeak\b.*\bBase\b", cells["stations"])
-            or cells["temp_label"] != "Temperature" or cells["depth_label"] != "Snow Depth"):
+    expected = {"title": "ASARI SNOW RESORT", "temp_label": "Temperature", "depth_label": "Snow Depth"}
+    labels_match = all("".join(cells[key].split()).casefold() == value.replace(" ", "").casefold()
+                       for key, value in expected.items())
+    if not labels_match or not re.search(r"\bPeak\b.*\bBase\b", cells["stations"], re.IGNORECASE):
         raise ValueError("Report headers do not match the current layout")
     tokyo = ZoneInfo("Asia/Tokyo")
     report_at = datetime.strptime(cells["time"], "%Y/%m/%d %H:%M").replace(tzinfo=tokyo)
