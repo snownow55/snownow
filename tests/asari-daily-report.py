@@ -32,6 +32,18 @@ class WeatherGrid(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ocr["text_cells"](invalid)
 
+    def test_optional_quality(self):
+        label = "雪 質 ／ Snow Conditions "
+        row = label + "圧雪（Groomed）／ 粉雪 （ Powder）"
+        self.assertEqual(ocr["text_quality"]([row]), "圧雪／粉雪")
+        self.assertEqual(ocr["text_quality"]([label + "粉雪"]), "粉雪")
+        for rows in ([], [row, row], [row + "／不明"], [label + "圧雪(Powder)"]):
+            self.assertIsNone(ocr["text_quality"](rows))
+        self.assertEqual(ocr["scanned_quality"]("Snow Conditions (Groomed) / (Powder)"), "圧雪／粉雪")
+        for line in ("Snow Conditions (Powder)", "Weather (Groomed) (Powder)",
+                     "Snow Conditions (Groomed) (Powder) (Wet)"):
+            self.assertIsNone(ocr["scanned_quality"](line))
+
     def test_moving_grid_and_missing_boundary(self):
         for left, top in [(225, 517), (224, 532), (234, 436), (135, 345), (315, 640)]:
             with self.subTest(top=top):
@@ -57,6 +69,7 @@ def verify_pdf(path):
     assert result["report_at"] == f"{day}T{stamp}:00+09:00"
     assert [(s["location_kind"], s["temperature"]["value"], s["snow_depth"]["value"])
             for s in result["stations"]] == [("summit", peak, depth), ("base", base, base_depth)]
+    assert all(s["snow_quality"] == "圧雪／粉雪" for s in result["stations"]), result
     print(path.name, "OK")
 
 

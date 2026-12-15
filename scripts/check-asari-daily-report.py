@@ -6,14 +6,15 @@ from datetime import datetime
 from pathlib import Path
 import re
 import subprocess
+import unicodedata
 from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageFilter, ImageOps
 
 
-def run(*command):
-    return subprocess.run(command, capture_output=True, check=True, text=True, timeout=8).stdout
+def run(*command, timeout=8):
+    return subprocess.run(command, capture_output=True, check=True, text=True, timeout=timeout).stdout
 
 
 def rules(image, vertical=False):
@@ -70,10 +71,34 @@ def report_boxes(page):
         boxes[label + "_label"] = (round(left + 0.42 * (divider - left)), top, divider - 10, bottom)
         for station, a, b in [("peak", divider, middle), ("base", middle, right)]:
             boxes[station + "_" + label] = (a + 10, top, b - 10, bottom)
+    # One merged conditions row applies to both stations.
+    boxes["quality"] = (left + 10, grid[6] + 9, right - 10, grid[7] - 9)
     return boxes
 
 
-def read_cell(cell, path, numeric, verify):
+def text_quality(rows):
+    labels = [re.sub(r"\s+", "", unicodedata.normalize("NFKC", row)) for row in rows]
+    prefix = "雪質/SnowConditions"
+    values = [row[len(prefix):] for row in labels if row.startswith(prefix)]
+    if len(values) != 1:
+        return None
+    terms = {"圧雪(Groomed)": "圧雪", "粉雪(Powder)": "粉雪", "圧雪": "圧雪", "粉雪": "粉雪"}
+    parts = values[0].split("/")
+    if len(set(parts)) != len(parts) or not all(part in terms for part in parts):
+        return None
+    return "／".join(terms[part] for part in parts)
+
+
+def scanned_quality(line):
+    # English OCR garbles Japanese glyphs. Require the complete bilingual pair
+    # in the verified row, never infer a single term from a partial reading.
+    if re.fullmatch(r"[^()]{0,18}Snow Conditions[^()]{0,12}\( *Groomed *\)"
+                    r"[^()]{0,12}\( *Powder *\)\s*", line, re.IGNORECASE):
+        return "圧雪／粉雪"
+    return None
+
+
+def read_cell(cell, path, numeric, verify, quality=False):
     # Ignore isolated scanner specks when finding the bounding box, but
     # recognize the original pixels so thin minus signs survive.
     bounds = ImageOps.invert(cell.filter(ImageFilter.MedianFilter(3))).getbbox()
@@ -85,7 +110,8 @@ def read_cell(cell, path, numeric, verify):
     def recognize(scale):
         resized = cell.resize((round(cell.width * scale), round(cell.height * scale)), Image.Resampling.LANCZOS)
         ImageOps.expand(resized, border=16, fill=255).save(path)
-        return run("tesseract", str(path), "stdout", "-l", "eng", "--psm", "7", *options).strip()
+        line = run("tesseract", str(path), "stdout", "-l", "eng", "--psm", "7", *options, timeout=2 if quality else 8).strip()
+        return scanned_quality(line) if quality else line
 
     first = recognize(1)
     if not verify:
@@ -121,6 +147,7 @@ def text_cells(text):
     if positions != sorted(positions):
         raise ValueError("Unexpected report field order")
     return {
+        "quality": text_quality(rows),
         "title": title[0], "time": stamp[0], "stations": stations[0],
         "temp_label": temperature[1], "peak_temp": temperature[2], "base_temp": temperature[3],
         "depth_label": depth[1], "peak_depth": depth[2], "base_depth": depth[3],
@@ -140,6 +167,12 @@ def scanned_cells(pdf):
             gray = page.convert("L")
             cells = {}
             for name, box in report_boxes(gray).items():
+                if name == "quality":
+                    try:
+                        cells[name] = read_cell(gray.crop(box), root / "cell.png", False, True, quality=True)
+                    except (subprocess.SubprocessError, OSError):
+                        cells[name] = None
+                    continue
                 numeric = name.endswith(("_depth", "_temp"))
                 cells[name] = read_cell(gray.crop(box), root / "cell.png", numeric, numeric or name == "time")
             return cells
@@ -174,7 +207,7 @@ def inspect_report(pdf, checked_at):
         stations.append({
             "status": "success" if depth or temperature else "missing",
             "observation_date": report_at.date().isoformat(), "location_kind": kind, "location_name": name,
-            "snow_depth": depth, "temperature": temperature,
+            "snow_depth": depth, "temperature": temperature, "snow_quality": cells["quality"] or None,
         })
     return {"report_at": report_at.isoformat(), "checked_at": checked_at.isoformat(), "stations": stations}
 
