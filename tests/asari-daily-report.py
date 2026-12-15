@@ -1,4 +1,4 @@
-"""Offline regression checks. Optionally supply the original December 12-14 PDFs."""
+"""Offline regression checks. Optionally supply the original scanned and spreadsheet PDFs."""
 import runpy
 import sys
 import unittest
@@ -11,11 +11,27 @@ ocr = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/check-as
 reports = {
     "20261212074517": ("07:23", -6, 80, -3, 40),
     "20261213080506": ("07:56", -7, 80, -4, 40),
+    "20261216": ("07:52", -10, 110, -5, 60),
     "20261214080452": ("07:28", -10, 90, -6, 40),
 }
 
 
 class WeatherGrid(unittest.TestCase):
+    def test_spreadsheet_columns(self):
+        sample = """ASARI SNOW RESORT
+            2026/12/16 07:52
+            山 頂 ／ Peak        山 麓 ／ Base
+            気 温 ／ Temperature    -10     -5
+            積 雪 ／ Snow Depth     110     60"""
+        cells = ocr["text_cells"](sample)
+        self.assertEqual([cells[k] for k in ("peak_temp", "base_temp", "peak_depth", "base_depth")],
+                         ["-10", "-5", "110", "60"])
+        self.assertEqual(ocr["text_cells"](sample.replace("110", "0"))["peak_depth"], "0")
+        for invalid in [sample.replace("Peak", "Base"), sample.replace("-10", ""),
+                        sample.replace("110", ""), sample + "\n積雪 ／ Snow Depth 110 60"]:
+            with self.assertRaises(ValueError):
+                ocr["text_cells"](invalid)
+
     def test_moving_grid_and_missing_boundary(self):
         for left, top in [(225, 517), (224, 532), (234, 436), (135, 345), (315, 640)]:
             with self.subTest(top=top):

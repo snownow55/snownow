@@ -11,7 +11,7 @@ import { CollectionFailure, type OfficialReportResolver } from "../lib/official-
 
 const run = promisify(execFile);
 const asariOrigin = "https://asari-ski.com";
-const reportLimit = 256 * 1024;
+const reportLimit = 1024 * 1024; // Spreadsheet exports embed fonts and exceed 256 KiB.
 
 export function asariReportUrl(html: string, day: string): string | null {
   const links = [...html.replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
@@ -20,9 +20,13 @@ export function asariReportUrl(html: string, day: string): string | null {
   let url: URL;
   try { url = new URL(links[0][1], asariOrigin); } catch { return null; }
   const [year, month] = day.split("-");
-  const prefix = `/hpCCH4LXEfAo/wp-content/uploads/${year}/${month}/${day.replaceAll("-", "")}`;
-  return url.origin === asariOrigin && !url.username && !url.password && !url.search && !url.hash &&
-    url.pathname.startsWith(prefix) && /^\d{6}\.pdf$/.test(url.pathname.slice(prefix.length)) ? url.href : null;
+  const directory = `/hpCCH4LXEfAo/wp-content/uploads/${year}/${month}/`;
+  if (url.origin !== asariOrigin || url.username || url.password || url.search || url.hash ||
+      !url.pathname.startsWith(directory)) return null;
+  let filename: string;
+  try { filename = decodeURIComponent(url.pathname.slice(directory.length)); } catch { return null; }
+  const match = /^(?:ゲレンデ情報)?([0-9]{8})(?:[0-9]{6})?\.pdf$/i.exec(filename);
+  return match?.[1] === day.replaceAll("-", "") ? url.href : null;
 }
 
 async function asariReport(url: string, fetched: Date, request: typeof fetch) {

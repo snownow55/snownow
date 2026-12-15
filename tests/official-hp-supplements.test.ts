@@ -24,3 +24,13 @@ test("Bankei never uses temperature changes to certify the depth", async () => {
   const stale = html.replace("</ul></div>", "</ul><p>更新：2026/12/11 08:30</p></div>");
   assert.equal(await resolver({id:7, adapter_key:"bankei-html"} as never,stale,parsed,at),parsed);
 });
+
+test("Asari accepts plain and encoded spreadsheet names, never a different date or directory", () => {
+  const path = relative.replace("20261212074517.pdf", "ゲレンデ情報20261216.pdf");
+  const url = "https://asari-ski.com" + encodeURI(path);
+  for (const candidate of [path, url]) assert.equal(asariReportUrl(link(candidate), "2026-12-16"), url);
+  for (const candidate of [path.replace("1216", "1215"), path.replace("/12/", "/11/"),
+    path.replace("ゲレンデ情報", "別紙"), path.replace("ゲレンデ情報", "%FF"),
+    path.replace("ゲレンデ情報", "other%2F"), "https://example.invalid"+path])
+    assert.equal(asariReportUrl(link(candidate), "2026-12-16"), null);
+});

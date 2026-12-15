@@ -99,11 +99,37 @@ def read_cell(cell, path, numeric, verify):
     return third if third in (first, second) else ""
 
 
-def inspect_report(pdf, checked_at):
+def text_cells(text):
+    """Read the two labelled columns of a spreadsheet export in physical order."""
+    rows = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+
+    def unique(pattern):
+        matches = [m for line in rows if (m := re.fullmatch(pattern, line))]
+        if len(matches) != 1:
+            raise ValueError("Missing or ambiguous daily report field")
+        return matches[0]
+
+    title = unique("ASARI SNOW RESORT")
+    stamp = unique(r"[0-9]{4}/[0-9]{1,2}/[0-9]{1,2} [0-9]{1,2}:[0-9]{2}")
+    stations = unique(r"山 *頂 [／/] Peak 山 *麓 [／/] Base")
+    # Require both cells or explicit placeholders. A lone value might be from Base.
+    number = r"(-?[0-9]{1,3}(?:\.[0-9])?|[-—])"
+    pair = f" {number} {number}"
+    temperature = unique(r"気 *温 [／/] (Temperature)" + pair)
+    depth = unique(r"積 *雪 [／/] (Snow Depth)" + pair)
+    positions = [rows.index(m[0]) for m in (title, stamp, stations, temperature, depth)]
+    if positions != sorted(positions):
+        raise ValueError("Unexpected report field order")
+    return {
+        "title": title[0], "time": stamp[0], "stations": stations[0],
+        "temp_label": temperature[1], "peak_temp": temperature[2], "base_temp": temperature[3],
+        "depth_label": depth[1], "peak_depth": depth[2], "base_depth": depth[3],
+    }
+
+
+def scanned_cells(pdf):
     with TemporaryDirectory() as directory:
         root = Path(directory)
-        if not re.search(r"^Pages:\s+1$", run("pdfinfo", str(pdf)), re.MULTILINE):
-            raise ValueError("Expected a one-page report")
         run("pdfimages", "-png", "-f", "1", "-l", "1", str(pdf), str(root / "report"))
         images = sorted(root.glob("report-*.png"))
         if len(images) != 1:
@@ -116,6 +142,14 @@ def inspect_report(pdf, checked_at):
             for name, box in report_boxes(gray).items():
                 numeric = name.endswith(("_depth", "_temp"))
                 cells[name] = read_cell(gray.crop(box), root / "cell.png", numeric, numeric or name == "time")
+            return cells
+
+
+def inspect_report(pdf, checked_at):
+    if not re.search(r"^Pages:\s+1$", run("pdfinfo", str(pdf)), re.MULTILINE):
+        raise ValueError("Expected a one-page report")
+    text = run("pdftotext", "-layout", "-enc", "UTF-8", str(pdf), "-")
+    cells = text_cells(text.replace("−", "-")) if text.strip() else scanned_cells(pdf)
 
     expected = {"title": "ASARI SNOW RESORT", "temp_label": "Temperature", "depth_label": "Snow Depth"}
     labels_match = all("".join(cells[key].split()).casefold() == value.replace(" ", "").casefold()
