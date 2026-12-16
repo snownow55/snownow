@@ -308,7 +308,7 @@ function kamui(body: unknown, fetched: Date) {
   if (!Number.isFinite(time) || time > fetched.getTime() || japanDate(new Date(time)) !== today) return missing;
 
   const values = [...panel.matchAll(/<dt\b[^>]*>([\s\S]*?)<\/dt>\s*<dd\b[^>]*>([\s\S]*?)<\/dd>/gi)]
-    .map(([, label, value]) => [lines(label).join(" "), lines(value).join(" ")]);
+    .map(([, label, value]) => [lines(label).join(" "), lines(value).join(" "), value]);
   const field = (pattern: RegExp) => {
     const matches = values.filter(([label]) => pattern.test(label));
     return matches.length === 1 ? matches[0] : ["", ""];
@@ -325,10 +325,18 @@ function kamui(body: unknown, fetched: Date) {
   const new_snow = preseason && snow?.value === 0 ? null : snow;
   if (!temperature && !snow_depth && !new_snow) return missing;
 
+  // Keep the original short descriptor and separator, not NFKC-normalized text.
+  // Ignore prose, placeholders and ambiguous duplicate fields independently.
+  const rawQuality = field(/^雪質(?:情報)?[:：]?$/)[2] ?? "";
+  const quality = decode(rawQuality.replace(/<[^>]*>/g, "")).trim();
+  const term = /^(?:乾雪|乾いた雪|湿雪|湿った雪|粉雪|新雪|圧雪|硬雪|固雪|ざらめ雪|ザラメ雪?|しまり雪|締まり雪|パウダー(?:スノー)?|アイスバーン|シャーベット(?:状)?)$/;
+  const snow_quality = !preseason && quality.length <= 50 && !/[\u0000-\u001f\u007f]/.test(quality)
+    && quality.split(/[／/・、]/).every(part => term.test(part.trim())) ? quality : null;
+
   // One observation has one location. The official snow numbers lack a station.
   const mixedLocations = !!(snow_depth || new_snow);
   return {
-    status: "success", observation_date: date, published_at, temperature, snow_depth, new_snow,
+    status: "success", observation_date: date, published_at, temperature, snow_depth, new_snow, snow_quality,
     snowfall_period: new_snow && newSnowLabel.startsWith("昨晩から") ? "昨晩から" : undefined,
     ...(mixedLocations
       ? { location_name: stationName ? "気温は" + stationName + "・積雪／新雪の地点未発表" : "観測地点未発表" }

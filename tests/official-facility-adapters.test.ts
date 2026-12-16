@@ -262,3 +262,27 @@ test("Kamui scopes the current status band and separates altitude, depth and new
   assert.equal((await check(panel(current, "2026.12.11 07:00", temps))).row.status, "missing");
   assert.equal((await check(panel(current, current + " 07:31", temps))).row.status, "missing");
 });
+
+test("Kamui keeps official quality verbatim and isolates missing, malformed and stale readings", async () => {
+  const check = async (quality: string, stamp = "2026.12.16 07:22") => (await ingest("kamui-html",
+    '<section class="today-status-band today-status-band--home"><p class="today-status-band__date">2026.12.16</p>' +
+    '<p class="today-status-band__updated-at">' + stamp + ' 更新</p><dl>' +
+    field("山頂", "-8°C") + field("積雪", "53cm") + field("新雪", "0cm") + quality +
+    '</dl></section>' + field("雪質","湿雪"), {}, () => new Date("2026-12-16T08:00:00+09:00"))).row;
+  const baseline = await check("");
+  assert.deepEqual([baseline.temperature_c, baseline.snow_depth_cm, baseline.new_snow_cm,
+    baseline.official_snow_quality, baseline.status], [-8, 53, 0, null, "success"]);
+  for (const value of ["乾雪", "粉雪", "湿雪", "圧雪／粉雪", "パウダースノー"]) {
+    const row = await check(field("雪質", "<span>" + value + "</span>"));
+    assert.deepEqual(row, {...baseline, official_snow_quality: value});
+  }
+  for (const value of ["", "未発表", "—", "不明", "乾雪です。", "雪".repeat(101)]) {
+    assert.deepEqual(await check(field("雪質", value)), baseline);
+  }
+  assert.deepEqual(await check(field("雪質","乾雪") + field("雪質","粉雪")), baseline);
+  for (const stamp of ["2026.12.15 07:22","2026.12.16 08:01"]) {
+    const row = await check(field("雪質","乾雪"), stamp);
+    assert.equal(row.status, "missing");
+    assert.equal(row.official_snow_quality, null);
+  }
+});
