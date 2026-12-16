@@ -62,7 +62,7 @@ export async function collectProductionHp(
 ) {
   const { target, adapter, approval } = config;
   let withheld = false;
-  const bankei = { fieldsPending: false };
+  const bankei = { fieldsPending: false, baselineOnly: false };
   let acquisitionFailure: FailureCode | null = null;
   const [result] = await collectOfficialConditions([approval], {
     async loadSource(id) {
@@ -72,6 +72,14 @@ export async function collectProductionHp(
     },
     async store(source, observation) {
       if (observation.failure_code) acquisitionFailure = observation.failure_code;
+      // The pre-morning Bankei sample has already gone through the private
+      // comparison RPC. Never publish it or suppress the 06:45 morning check.
+      if (target.key === "bankei-html" && !acquisitionFailure &&
+          new Date(Date.parse(observation.fetched_at) + 9 * 3600_000).toISOString().slice(11, 16) < "06:45") {
+        withheld = true;
+        bankei.baselineOnly = true;
+        throw new Error("BANKEI_BASELINE_ONLY");
+      }
       if (observation.status !== "success" || (!observation.observed_at && !observation.published_at && target.key !== "bankei-html")) {
         withheld = ["missing", "stale", "success"].includes(observation.status);
         throw new Error("HP_READING_WITHHELD");
@@ -81,6 +89,7 @@ export async function collectProductionHp(
     },
   }, options);
   if (acquisitionFailure) return { id: approval.id, result: "acquisition_error" as const, failure: acquisitionFailure };
+  if (bankei.baselineOnly) return { id: approval.id, result: "withheld" as const, baselineOnly: true };
   if (withheld) return { id: approval.id, result: "withheld" as const };
   return bankei.fieldsPending && ["saved", "duplicate"].includes(result.result)
     ? { ...result, bankeiFieldsPending: true } : result;

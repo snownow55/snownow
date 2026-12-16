@@ -208,3 +208,23 @@ test("the next slot starts after a missed cron window but waits for an in-flight
   await run.tick(scheduled + 32 * minute);
   assert.deepEqual(sent, ["07:00", "07:15"]);
 });
+
+test("Bankei moves one follow-up to a private same-day baseline without skipping the morning", async (t) => {
+  const slots = [];
+  const run = fixture(t, { MODE: "live", LIVE_FACILITIES: "bankei", GITHUB_DISPATCH_TOKEN: "fixture" }, call => {
+    if (call.method === "POST") {
+      slots.push(call.body.inputs.slot);
+      return Response.json({workflow_run_id: slots.length});
+    }
+    if (call.url.pathname.endsWith("/jobs")) return Response.json({jobs: [{conclusion: "success",
+      steps: [{name: "Official data withheld", conclusion: "success"}]}]});
+    return Response.json({status: "completed", conclusion: "success"});
+  });
+  const times = ["00:05","06:45","07:00","07:15","07:30","07:45","08:00","08:15","08:30","09:30"];
+  for (const time of [...times.slice(0,-1), "09:00", "09:30"]) {
+    const at = Date.parse(`2026-12-07T${time}:00+09:00`);
+    await run.tick(at);
+    await run.tick(at + minute);
+  }
+  assert.deepEqual(slots, times.map(time => "2026-12-07/bankei/" + time));
+});

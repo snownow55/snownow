@@ -8,7 +8,7 @@ export const schedule = [
   { facility: "nayoro-piyashiri", refresh: ["09:00", "09:30"] },
   { facility: "sanlaiva" },
   { facility: "asari" },
-  { facility: "bankei", followUp: ["09:00", "09:30"] },
+  { facility: "bankei", followUp: ["00:05", "09:30"] },
   { facility: "kamui" },
 ].map(({ facility, workflow = hpWorkflow, refresh = [], followUp = [] }) => ({
   facility, workflow, refresh,

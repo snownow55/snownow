@@ -114,3 +114,35 @@ test("Bankei reports that an independent reading is pending until both usable va
   assert.deepEqual(complete.result, { id: 7, result: "saved" });
   assert.equal(complete.rows[0].snow_depth_cm, 0);
 });
+
+test("Bankei private baseline, early depth change, unchanged values and a same-value dated report", async () => {
+  const { productionReportResolver } = await import("../scripts/official-hp-supplements.ts");
+  const config = productionHpConfiguration({ ...env, OFFICIAL_APPROVED_SOURCES: JSON.stringify({7:bankeiUrl}) }, "bankei");
+  const samples: number[] = [];
+  const rows: Parameters<CollectionStore["store"]>[1][] = [];
+  const resolver = productionReportResolver({rpc: async (_: string, args: {p_depth: number}) => {
+    samples.push(args.p_depth);
+    return {data:{temperature_current:false,snow_depth_current:samples.length > 1 && samples[0] !== args.p_depth},error:null};
+  }} as never);
+  const read = (time: string, depth: number, stamp = "") => collectProductionHp(config, {
+    async loadSource() {
+      return {id:7,resort_id:14,resort_name:config.adapter.resortName,source_url:bankeiUrl,
+        adapter_key:"bankei-html",enabled:true,access_permission:"allowed",publication_permission:"allowed"};
+    },
+    async store(_, row) { rows.push(row); return "saved"; },
+  }, {now:()=>new Date(`2026-12-16T${time}:00+09:00`), resolveReport:resolver,
+    request:async()=>new Response(`<div class="slope_information"><ul><li>気温</li><li>-5℃</li><li>積雪</li><li>${depth}cm</li></ul>${stamp}</div><p>リフト 12/16 08:00 現在</p>`,{headers:{"content-type":"text/html"}})});
+  assert.deepEqual(await read("00:05",40), {id:7, result:"withheld", baselineOnly:true});
+  assert.equal((await read("00:06",40,"<p>更新：2026/12/16 00:01</p>")).result,"withheld");
+  assert.equal((await read("06:45",40)).result,"withheld");
+  assert.equal((await read("06:46",60,"<p>更新：2026/12/15 19:00</p>")).result,"withheld");
+  assert.equal(rows.length,0);
+  assert.equal((await read("07:00",60)).result,"saved");
+  assert.deepEqual(samples,[40,40,60]);
+  assert.equal(rows[0].temperature_c,null);
+  assert.equal(rows[0].snow_depth_cm,60);
+  assert.equal(rows[0].observed_at,null);
+  assert.equal((await read("07:15",60,"<p>更新：2026/12/16 07:10</p>")).result,"saved");
+  assert.equal(rows[1].temperature_c,-5);
+  assert.equal(rows[1].snow_depth_cm,60);
+});
