@@ -1,4 +1,5 @@
 "use client";
+import { officialQualityLabel } from "@/lib/i18n/official-quality";
 import { useLanguage } from "@/components/language-provider";
 
 import { isCurrentOfficial, officialStatusLabel, type OfficialCondition } from "@/lib/official-conditions";
@@ -15,8 +16,8 @@ export function OfficialConditions({ condition, now, loading }: { condition?: Of
     ["積雪量", current && condition.snow_depth_cm !== null ? `${condition.snow_depth_cm}cm` : "—"],
     ["気温", current && condition.temperature_c !== null ? `${condition.temperature_c}℃` : "—"],
   ];
-  if (current && condition.official_snow_quality?.trim()) fields.push(["公式雪質", t(condition.official_snow_quality)]);
-  const showTime = (time: string) => <time dateTime={time}>{new Date(time).toLocaleString(locale === "ja" ? "ja-JP" : "en", { timeZone: "Asia/Tokyo" })}</time>;
+  if (current && condition.official_snow_quality?.trim()) fields.push(["公式雪質", officialQualityLabel(locale, condition.official_snow_quality)]);
+  const showTime = (time: string) => <time dateTime={time}>{new Date(time).toLocaleString(locale, { timeZone: "Asia/Tokyo" })}</time>;
   return <div role="group" aria-label={t("朝の公式情報")} aria-busy={loading || undefined}>
     {status && <p className="mb-2 text-xs text-slate-500">{t(status)}</p>}
     <dl className="grid grid-cols-2 gap-2">

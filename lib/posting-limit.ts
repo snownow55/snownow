@@ -1,3 +1,4 @@
+import type { Locale } from "./i18n/locale.ts";
 export type PostingStatus = { allowed: boolean; nextAllowedAt: string | null; serverTime: string; retryAfterSeconds: number };
 export function postingStatus(value: unknown): PostingStatus | null {
   if (!value || typeof value !== "object") return null;
@@ -8,7 +9,7 @@ export function postingStatus(value: unknown): PostingStatus | null {
     || (!v.allowed && (v.nextAllowedAt === null || (v.retryAfterSeconds as number) < 1))) return null;
   return v as PostingStatus;
 }
-export function remainingPostTime(seconds: number, locale: "ja" | "en" = "ja"): string {
+export function remainingPostTime(seconds: number, locale: Locale = "ja"): string {
   const safe = Math.max(0, Math.ceil(seconds));
   if (locale === "en") return `${Math.floor(safe / 60)}m ${safe % 60}s`;
   return `${Math.floor(safe / 60)}分${safe % 60}秒`;

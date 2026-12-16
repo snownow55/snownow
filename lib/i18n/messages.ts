@@ -1,3 +1,4 @@
+import { chineseMessages } from "./chinese.ts";
 import type { Locale } from "./locale.ts";
 
 const english = {
@@ -451,14 +452,100 @@ const english = {
   "いいね {count}件": "Likes: {count}",
   "ログインしていいね（{count}件）": "Sign in to like (likes: {count})",
   "いいねを更新できませんでした。": "Could not update this like.",
-  "いいねを読み込めませんでした。": "Could not load likes."
+  "いいねを読み込めませんでした。": "Could not load likes.",
+  "規約同意の前置き": "I agree to the ",
+  "お気に入り解除": "Remove",
+  "ゲレンデ選びに今の情報を": "Know the conditions before you go",
+  "ゲレンデ選びに今の情報を。朝の公式情報とユーザーの現地コンディションを共有するSNOW VIKING。": "Check official morning conditions and share live ski resort reports with SNOW VIKING.",
+  "ホーム画面に追加して使う": "Add to your home screen",
+  "iPhoneではSafariの共有メニューから「ホーム画面に追加」を選びます。": "On iPhone, open the Share menu in Safari and select “Add to Home Screen”.",
+  "AndroidではChromeのメニューから「ホーム画面に追加」または「アプリをインストール」を選びます。": "On Android, open the Chrome menu and select “Add to Home screen” or “Install app”.",
+  "アプリ内ブラウザでは外部ブラウザで開いてください。最新情報の表示には通信が必要です。": "If you’re using an in-app browser, open this page in your device’s browser. An internet connection is needed for updates.",
+  "翻訳案です。日本語の原文もご確認ください。": "Draft translation. Please also read the Japanese original.",
+  "山頂": "Summit",
+  "山麓": "Base",
+  "観測地点未発表": "Observation location not announced",
+  "気温は山頂・積雪／新雪の地点未発表": "Temperature at summit · Snow depth and new snow locations not announced",
+  "気温は山麓・積雪／新雪の地点未発表": "Temperature at base · Snow depth and new snow locations not announced",
+  "営業終了後から": "Since closing",
+  "降雪量（期間未発表）": "Snowfall (period not announced)",
+  "乾雪": "Dry snow",
+  "粉雪": "Powder",
+  "圧雪／粉雪": "Groomed / Powder",
+  "パウダースノー": "Powder snow",
+  "新雪": "Fresh snow",
+  "硬雪": "Hard snow",
+  "ザラメ雪": "Granular snow",
+  "ざらめ雪": "Granular snow",
+  "デモ対象のスキー場が見つかりません": "Resort not found in the demo",
+  "北海道の登録スキー場から選択してください。": "Choose a listed resort in Hokkaido.",
+  "デモ一覧へ戻る": "Back to demo resorts",
+  "デモを読み込んでいます…": "Loading demo…",
+  "SNOW VIKING｜スキー場関係者向けデモ": "SNOW VIKING – Resort demo",
+  "固定日の架空サンプルとブラウザ内の投稿体験で操作できる、サービス紹介デモです。": "Explore sample data for a fixed date and try posting in this browser.",
+  "SNOW VIKING デモ一覧": "SNOW VIKING demo resorts",
+  "スキー場関係者向けデモ": "Demo for ski resort operators",
+  "ブラウザ内で投稿体験・ログイン／課金不要": "Try posting in your browser · No login or payment needed",
+  "デモの注意事項": "Demo notes",
+  "この画面はサービス紹介用のデモです。旭川・富良野エリアの投稿はすべて架空のサンプルであり、実際のスキー場のコンディションを示すものではありません。": "This is a demo. All sample reports for Asahikawa and Furano are fictional and do not reflect actual conditions.",
+  "施設名の掲載は、提携や公式情報の連携完了を意味しません。公式情報は未取得です。": "Listing a resort implies no partnership or official data connection. Official data has not been collected.",
+  "体験投稿の内容は体験用であり、実際のゲレンデ状況として公開されません。このブラウザ内にのみ保存されます。": "Practice reports stay in this browser and are never published as real reports.",
+  "固定サンプルのデモ想定日：": "Sample date: ",
+  "2026年2月14日（日本時間）": "February 14, 2026 (JST)",
+  "表示時刻はすべて日本時間": "All times are in Japan time",
+  "体験投稿フォーム": "Practice report form",
+  "入力内容を確認してください。コメントは1,000文字以内です。": "Check your entries. Comments are limited to 1,000 characters.",
+  "ブラウザに保存できませんでした。保存容量や設定を確認してください。入力内容は残っています。": "Could not save in this browser. Check storage and settings. Your input is still here.",
+  "{resort}のコンディションを体験投稿": "Try reporting conditions at {resort}",
+  "投稿内容は体験用であり、実際のゲレンデ状況として公開されません。このブラウザ内にのみ保存します。個人情報は入力しないでください。": "Practice reports are saved only in this browser and never made public. Do not enter personal information.",
+  "体験投稿を保存する": "Save practice report",
+  "体験投稿の保存データを読み込めません。ブラウザの保存設定を確認してください。既存の保存内容は変更していません。": "Unable to load practice reports. Check your browser storage settings. Saved data was not changed.",
+  "北海道全域": "All Hokkaido",
+  "← デモのスキー場一覧": "← Demo resorts",
+  "デモ投稿・全{count}件": "Demo reports: {count}",
+  "デモ投稿なし": "No demo reports",
+  "入力欄を閉じる": "Close form",
+  "投稿を体験する": "Try posting",
+  "固定日の架空サンプルと、このブラウザの体験投稿を古い時刻から順に表示します。編集・削除・外部公開はできません。": "Fictional samples and practice reports in this browser appear oldest first. They cannot be edited, deleted or published.",
+  "デモ投稿の時系列": "Demo report timeline",
+  "体験投稿": "Practice report ",
+  "サンプル": "Sample ",
+  "体験投稿・このブラウザのみ": "Practice report · This browser only",
+  "架空の投稿": "Fictional report",
+  "このスキー場のサンプル投稿は用意していません。実際の投稿状況・営業状況を示すものではありません。": "There are no samples for this resort. This does not indicate actual report or operating status.",
+  "一覧に戻って比較する": "Back to comparison",
+  "{region}のスキー場を比較": "Compare resorts in {region}",
+  "北海道{regions}エリア・{resorts}スキー場 · 架空投稿{posts}件は旭川・富良野のみ": "Hokkaido · {regions} areas · {resorts} resorts · {posts} fictional reports in Asahikawa and Furano only",
+  "デモ情報の種類": "Demo information type",
+  "公式情報の表示イメージです。取得連携は未実装のため、公式の新雪量・雪質・積雪量・気温は未取得です。": "Example layout only. There is no official feed here for fresh snow, snow quality, snow depth or temperature.",
+  "現地投稿の表示イメージです。ログインや閲覧チケットなしで、すべての架空サンプルを比較できます。": "Compare fictional reports without a login or viewing ticket.",
+  "デモのエリア選択": "Demo area",
+  "北海道全域（全エリア）": "Hokkaido (all areas)",
+  "スキー場名で検索": "Search by resort name",
+  "名前・読み仮名": "Name or alias",
+  "検索に一致するスキー場がありません。": "No matching resorts.",
+  "デモのスキー場一覧": "Demo resort list",
+  "公式情報の枠・取得未実装": "Official data placeholder · No feed",
+  "架空の現地サンプル": "Fictional report sample",
+  "施設名の掲載のみ": "Resort name only",
+  "体験投稿日時：": "Practice report: ",
+  "最新サンプル：": "Latest sample: ",
+  "体験投稿はこのブラウザのlocalStorageにのみ保存され、他の利用者には公開されません。固定サンプル・体験投稿は、公式発表・実際のユーザー投稿・有料閲覧権とは接続していません。": "Practice reports stay in this browser’s local storage and are private. The demo is separate from official reports, real posts and paid access.",
 } as const;
 
-type MessageKey = keyof typeof english;
-const catalog: Partial<Record<Locale, Readonly<Record<string, string>>>> = { en: english };
+export type MessageKey = keyof typeof english;
+const chinese: Record<MessageKey, readonly [string, string]> = chineseMessages;
+
+function column(index: 0 | 1) {
+  return Object.fromEntries(Object.entries(chinese).map(([key, values]) => [key, values[index]]));
+}
+
+const catalog: Record<Exclude<Locale, "ja">, Readonly<Record<string, string>>> = {
+  en: english, "zh-Hans": column(0), "zh-Hant": column(1),
+};
 
 export function translate(locale: Locale, source: MessageKey | (string & {}), values?: Record<string, string | number>): string {
-  const dictionary = catalog[locale];
+  const dictionary = locale === "ja" ? undefined : catalog[locale];
   const message = dictionary && Object.hasOwn(dictionary, source) ? dictionary[source] : source;
   return values ? message.replace(/\{(\w+)\}/g, (token, key: string) =>
     Object.hasOwn(values, key) ? String(values[key]) : token) : message;

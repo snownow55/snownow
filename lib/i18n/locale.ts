@@ -1,5 +1,8 @@
-export const languages = ["ja", "en"] as const;
+export const languages = ["ja", "en", "zh-Hans", "zh-Hant"] as const;
 export type Locale = (typeof languages)[number];
+export const languageNames: Record<Locale, string> = {
+  ja: "日本語", en: "English", "zh-Hans": "简体中文", "zh-Hant": "繁體中文",
+};
 export const languagePreferenceKey = "snow-viking-language";
 
 export function isLocale(value: unknown): value is Locale {
@@ -9,8 +12,15 @@ export function isLocale(value: unknown): value is Locale {
 export function initialLocale(preference: unknown, acceptedLanguages: readonly string[]): Locale {
   if (isLocale(preference)) return preference;
   for (const tag of acceptedLanguages) {
-    const language = tag.trim().toLowerCase().split("-")[0];
-    if (isLocale(language)) return language;
+    try {
+      const locale = new Intl.Locale(tag.trim().replaceAll("_", "-"));
+      if (locale.language === "zh") {
+        // An explicit script takes priority over the region, e.g. zh-Hans-HK.
+        const script = locale.maximize().script;
+        if (script === "Hans" || script === "Hant") return `zh-${script}`;
+      }
+      if (isLocale(locale.language)) return locale.language;
+    } catch { /* Ignore wildcards and malformed Accept-Language entries. */ }
   }
   return "ja";
 }

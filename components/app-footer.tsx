@@ -12,5 +12,11 @@ export function AppFooter() {
       <Link className="inline-flex min-h-11 items-center underline" href="/contact">{t("お問い合わせ")}</Link>
       <Link className="inline-flex min-h-11 items-center underline" href="/account/delete">{t("アカウントの削除はこちら")}</Link>
     </nav>
+    <details className="mx-auto max-w-xl text-xs leading-relaxed text-slate-600">
+      <summary className="cursor-pointer py-3 text-center text-sm text-brand">{t("ホーム画面に追加して使う")}</summary>
+      <p>{t("iPhoneではSafariの共有メニューから「ホーム画面に追加」を選びます。")}</p>
+      <p className="mt-2">{t("AndroidではChromeのメニューから「ホーム画面に追加」または「アプリをインストール」を選びます。")}</p>
+      <p className="mt-2">{t("アプリ内ブラウザでは外部ブラウザで開いてください。最新情報の表示には通信が必要です。")}</p>
+    </details>
   </footer>;
 }

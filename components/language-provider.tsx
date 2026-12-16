@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { isLocale, languagePreferenceKey, type Locale } from "@/lib/i18n/locale";
+import { isLocale, languages, languageNames, languagePreferenceKey, type Locale } from "@/lib/i18n/locale";
 import { translate } from "@/lib/i18n/messages";
 import { regionLabel, resortLabel } from "@/lib/i18n/place-names";
 
@@ -9,10 +9,6 @@ const japaneseContext: { locale: Locale; setLocale: (locale: Locale) => void } =
   locale: "ja", setLocale: () => {},
 };
 const LanguageContext = createContext(japaneseContext);
-
-export function JapaneseContent({ children }: { children: ReactNode }) {
-  return <LanguageContext.Provider value={japaneseContext}>{children}</LanguageContext.Provider>;
-}
 
 function subscribeToLanguage(listener: () => void) {
   window.addEventListener("storage", listener);
@@ -70,9 +66,10 @@ export function LanguageSelect() {
     <label className="inline-flex min-h-11 items-center gap-2 text-xs">
       <span>{t("表示言語")}</span>
       <select className="rounded-md border border-brand/20 bg-white px-2 py-1" value={locale}
-        onChange={(event) => setLocale(event.target.value === "en" ? "en" : "ja")}>
-        <option value="ja" lang="ja">日本語</option>
-        <option value="en" lang="en">English</option>
+        onChange={(event) => {
+          if (isLocale(event.target.value)) setLocale(event.target.value);
+        }}>
+        {languages.map((code) => <option key={code} value={code} lang={code}>{languageNames[code]}</option>)}
       </select>
     </label>
   );

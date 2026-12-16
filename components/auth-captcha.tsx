@@ -43,7 +43,7 @@ export function AuthCaptcha({ onToken }: { onToken: (token: string) => void }) {
     if (!ready || !captcha || !container.current || !captchaSiteKey) return;
     const id = captcha.render(container.current, {
       sitekey: captchaSiteKey,
-      hl: locale,
+      hl: locale === "zh-Hans" ? "zh-CN" : locale === "zh-Hant" ? "zh-TW" : locale,
       size: "compact",
       callback: (token) => { setFailed(false); onToken(token); },
       "expired-callback": () => onToken(""),

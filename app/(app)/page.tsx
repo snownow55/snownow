@@ -14,14 +14,14 @@ import { useResortMaster } from "@/lib/use-resort-master";
 import { useOfficialConditions } from "@/lib/use-official-conditions";
 import { useRegionPreferences } from "@/lib/use-region-preferences";
 import { prioritizeRegions } from "@/lib/region-preferences";
-import { englishResortName } from "@/lib/i18n/place-names";
+import { resortSearchNames } from "@/lib/i18n/place-names";
 import { RESORT_READINGS, sortResorts, type ResortSort } from "@/lib/resort-sort";
 import { loadFollowedResortPostSummaries, loadResortPostSummaries, POSTS_ERROR, type ResortPostSummary } from "@/lib/resort-post-summary";
 import { ResortLiveCard } from "@/components/resort-live-card";
 import { MorningResortCard } from "@/components/resort-information-card";
 
 function searchText(value: string) {
-  return value.normalize("NFKC").toLocaleLowerCase("ja").replace(/[ァ-ヶ]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0x60));
+  return value.normalize("NFKC").toLocaleLowerCase("ja").replace(/[\s’'・-]+/g, "").replace(/[ァ-ヶ]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0x60));
 }
 
 function Home() {
@@ -89,7 +89,7 @@ function Home() {
     region, resorts: sortResorts(resorts.filter((resort) => resort.region_code === region.code), tab === "morning" ? "kana" : sortOrder, latestDates),
   }));
   const query = searchText(search.trim());
-  const matchingResorts = resorts.filter((resort) => [resort.name, resort.display_name, englishResortName(resort.name) ?? "", Object.hasOwn(RESORT_READINGS, resort.name) ? RESORT_READINGS[resort.name] : ""].some((name) => searchText(name).includes(query)));
+  const matchingResorts = resorts.filter((resort) => [resort.name, resort.display_name, ...resortSearchNames(resort.name), Object.hasOwn(RESORT_READINGS, resort.name) ? RESORT_READINGS[resort.name] : ""].some((name) => searchText(name).includes(query)));
   const visibleResorts = followedOnly ? matchingResorts.filter((resort) => summaries.has(resort.name)) : matchingResorts;
 
 

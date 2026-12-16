@@ -1,12 +1,18 @@
 import type { MetadataRoute } from "next";
 
-export default function manifest(): MetadataRoute.Manifest {
+import { translate } from "@/lib/i18n/messages";
+import { requestLocale } from "@/lib/i18n/request-locale";
+
+export const dynamic = "force-dynamic";
+
+export default async function manifest(): Promise<MetadataRoute.Manifest> {
+  const locale = await requestLocale();
   return {
     id: "/",
     name: "SNOW VIKING",
     short_name: "SNOW VIKING",
-    description: "ゲレンデ選びに今の情報を",
-    lang: "ja",
+    description: translate(locale, "ゲレンデ選びに今の情報を"),
+    lang: locale,
     start_url: "/",
     scope: "/",
     display: "standalone",

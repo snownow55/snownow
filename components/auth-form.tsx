@@ -247,7 +247,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
               {t(message)}
             </p>
           )}
-          {mode==="signup"&&<label className="flex gap-2 text-sm"><input type="checkbox" required checked={agreed} onChange={e=>setAgreed(e.target.checked)}/><span>{locale === "en" && "I agree to the "}<Link href="/terms" className="underline">{t("利用規約")}</Link>{t("に同意し、")}<Link href="/privacy" className="underline">{t("プライバシーポリシー")}</Link>{t("を確認しました。不適切な投稿・嫌がらせは禁止されています。")}</span></label>}
+          {mode==="signup"&&<label className="flex gap-2 text-sm"><input type="checkbox" required checked={agreed} onChange={e=>setAgreed(e.target.checked)}/><span>{locale !== "ja" && t("規約同意の前置き")}<Link href="/terms" className="underline">{t("利用規約")}</Link>{t("に同意し、")}<Link href="/privacy" className="underline">{t("プライバシーポリシー")}</Link>{t("を確認しました。不適切な投稿・嫌がらせは禁止されています。")}</span></label>}
           {needsCaptcha && <AuthCaptcha key={captchaAttempt} onToken={setCaptchaToken} />}
           <button
             disabled={!supabase || busy || resetUnavailable || (needsCaptcha && !captchaToken)}

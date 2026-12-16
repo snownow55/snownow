@@ -12,7 +12,7 @@ import { OwnerPostActions } from "@/components/owner-post-actions";
 import { PageShell } from "@/components/ui";
 import { formatPostDate } from "@/lib/post-date";
 import { resortDetailUrl } from "@/lib/home-return";
-import { englishResortName } from "@/lib/i18n/place-names";
+import { resortLabel } from "@/lib/i18n/place-names";
 import type { PostEdit } from "@/lib/post-edit";
 import { supabase } from "@/lib/supabase";
 import { useResortMaster } from "@/lib/use-resort-master";
@@ -48,7 +48,7 @@ function AccountPage({ userId }: { userId: string }) {
   const resorts = master.data?.resorts ?? [];
   const name = (canonical: string) => {
     const resort = resorts.find((entry) => entry.name === canonical);
-    return resort ? resortName(resort) : (locale === "en" && englishResortName(canonical)) || canonical;
+    return resort ? resortName(resort) : resortLabel(locale, { name: canonical, display_name: canonical });
   };
 
   useEffect(() => {
@@ -155,7 +155,7 @@ function AccountPage({ userId }: { userId: string }) {
             const resort = resorts.find((item) => item.id === id);
             return <li key={id} className="flex items-center justify-between gap-3 py-2">
               {resort ? <Link href={resortDetailUrl(resort.name)} className="text-brand underline">{resortName(resort)}</Link> : <span>{t("スキー場")} #{id}</span>}
-              <button type="button" className="ui-secondary shrink-0" disabled={favoriteBusy} onClick={() => void changeFavorite(id, false)}>{t("解除")}</button>
+              <button type="button" className="ui-secondary shrink-0" disabled={favoriteBusy} onClick={() => void changeFavorite(id, false)}>{t(locale === "zh-Hans" || locale === "zh-Hant" ? "お気に入り解除" : "解除")}</button>
             </li>;
           })}
         </ul>
