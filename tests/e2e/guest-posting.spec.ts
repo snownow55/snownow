@@ -26,3 +26,34 @@ test("a guest posts after CAPTCHA, retains the cooldown, and sees member signup 
   await expect(page.getByRole("heading", { name: "滑った思い出を、記録しよう。" })).toBeVisible();
   await expect(page.getByRole("link", { name: "無料でアカウント登録" })).toHaveAttribute("href", "/signup?next=%2Fme");
 });
+
+for (const [device, captcha, submit, success, join] of [
+  ["en-US", "en", "Post report", "Your report was posted anonymously.", "Create a free account"],
+  ["zh-CN", "zh-CN", "发布", "已匿名发布。", "免费注册账号"],
+  ["zh-TW", "zh-TW", "發布", "已匿名發布。", "免費註冊帳號"],
+]) {
+  test.describe(device, () => {
+    test.use({ locale: device });
+    test("localized guest form, CAPTCHA language and optional registration", async ({ page, request }) => {
+      test.skip(!process.env.NEXT_PUBLIC_HCAPTCHA_SITE_KEY, "Run with the local CAPTCHA fixture key");
+      await request.post("http://127.0.0.1:54321/__control", { data: { reset: true } });
+      await page.route("https://js.hcaptcha.com/1/api.js?*", (route) => route.fulfill({
+        contentType: "application/javascript",
+        body: `window.hcaptcha = {
+          render: (node, options) => {
+            node.dataset.testCaptchaLanguage = options.hl;
+            options.callback("guest-fixture-token");
+            return "fixture";
+          },
+          remove: () => {}
+        }; window.snowVikingCaptchaReady();`,
+      }));
+      await page.goto("/post?resort=" + encodeURIComponent("キロロ"));
+      await expect(page.locator("[data-test-captcha-language]")).toHaveAttribute("data-test-captcha-language", captcha);
+      await page.getByRole("button", { name: submit, exact: true }).click();
+      await expect(page.getByRole("heading", { name: success })).toBeVisible();
+      await expect(page.getByRole("link", { name: join, exact: true })).toHaveAttribute("href", "/signup?next=%2Fme");
+      await expect(page.locator('a[href^="/resort/"]')).toHaveCount(1);
+    });
+  });
+}

@@ -68,6 +68,45 @@ for (const [device, locale, morning, live, name, quality, signIn, signUp, post, 
       expect(await page.evaluate(async () => (await (await fetch("/manifest.webmanifest")).json()).lang)).toBe(locale);
     });
 
+    test("signup validation and confirmation fit mobile and desktop widths", async ({ page }) => {
+      const [mismatch, confirmation] = {
+        ja: ["パスワードが一致していません。", "確認メールを送信しました"],
+        en: ["Passwords do not match.", "sent a verification email"],
+        "zh-Hans": ["两次输入的密码不一致。", "验证邮件已发送"],
+        "zh-Hant": ["兩次輸入的密碼不一致。", "驗證郵件已傳送"],
+      }[locale];
+      await page.goto("/signup");
+      const main = page.getByRole("main");
+      await expect(main.getByRole("heading", { name: signUp, exact: true })).toBeVisible();
+      const checkWidths = async () => {
+        await page.evaluate(() => document.fonts.ready.then(() => true));
+        for (const width of [320, 375, 390, 1280]) {
+          await page.setViewportSize({ width, height: 844 });
+          const sizes = await page.evaluate(() => ({
+            viewport: window.innerWidth,
+            document: document.documentElement.scrollWidth,
+            clipped: [...document.querySelectorAll("main button, main label, main p")]
+              .filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.tagName),
+          }));
+          expect(sizes).toEqual({ viewport: width, document: width, clipped: [] });
+        }
+      };
+      await checkWidths();
+      const password = main.locator('input[type="password"]');
+      await main.locator('input[type="email"]').fill("signup@example.test");
+      await password.first().fill("fixture-password-123");
+      await password.last().fill("fixture-password-456");
+      await main.getByRole("checkbox").check();
+      const submit = main.getByRole("button", { name: signUp, exact: true });
+      await submit.click();
+      await expect(main.getByRole("alert")).toHaveText(mismatch);
+      await checkWidths();
+      await password.last().fill("fixture-password-123");
+      await submit.click();
+      await expect(main.getByRole("status")).toContainText(confirmation);
+      await checkWidths();
+    });
+
     test("signup, login, post payload and member history share the same data", async ({ page }) => {
       await page.goto("/signup");
       await expect(page.getByRole("heading", { name: signUp, exact: true })).toBeVisible();
