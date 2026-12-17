@@ -90,12 +90,17 @@ def text_quality(rows):
 
 
 def scanned_quality(line):
-    # English OCR garbles Japanese glyphs. Require the complete bilingual pair
-    # in the verified row, never infer a single term from a partial reading.
-    if re.fullmatch(r"[^()]{0,18}Snow Conditions[^()]{0,12}\( *Groomed *\)"
-                    r"[^()]{0,12}\( *Powder *\)\s*", line, re.IGNORECASE):
-        return "圧雪／粉雪"
-    return None
+    # Match the entire grid row at multiple scales. Japanese glyphs are noisy
+    # in English OCR, but the parenthesized English labels are unambiguous.
+    line = re.sub(r"\s+", "", unicodedata.normalize("NFKC", line)).lower()
+    match = re.fullmatch(r"[^()]{0,18}snowconditions?([^()]{0,12}\([a-z]+\)(?:[^()]{0,12}\([a-z]+\))?)", line)
+    if not match:
+        return None
+    terms = {"groomed": "圧雪", "powder": "粉雪"}
+    parts = re.findall(r"\(([a-z]+)\)", match[1])
+    if len(set(parts)) != len(parts) or not all(part in terms for part in parts):
+        return None
+    return "／".join(terms[part] for part in parts)
 
 
 def read_cell(cell, path, numeric, verify, quality=False):

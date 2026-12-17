@@ -9,6 +9,8 @@ export function OfficialConditions({ condition, now, loading }: { condition?: Of
   const current = !!condition && !!now && isCurrentOfficial(condition, now);
   const status = loading && !condition ? "読み込み中…" : condition && !now ? "未取得" : officialStatusLabel(condition, now ?? new Date());
   const last24Hours = current && condition.snowfall_period === "24時間";
+  const bankeiCheck = current && condition.source_url === "https://www.bankei.co.jp/" &&
+    !condition.observed_at && !condition.published_at && condition.location_name?.includes("HP確認日");
   const fields: [string, string][] = [
     [last24Hours ? "24時間降雪量" : "新雪量", current && condition.new_snow_cm !== null
       ? last24Hours ? `${condition.new_snow_cm}cm` : t("新雪 +{snow}cm", { snow: condition.new_snow_cm })
@@ -26,7 +28,10 @@ export function OfficialConditions({ condition, now, loading }: { condition?: Of
         <dd className="mt-1 text-sm font-semibold text-slate-600">{value}</dd>
       </div>)}
     </dl>
-    {current && <p className="mt-2 text-[10px] text-slate-500">{t("観測日：")}{condition.observation_date} · {condition.location_name && t(condition.location_name)}</p>}
+    {bankeiCheck && <p className="mt-2 text-[10px] text-slate-500">
+      {t("観測日時・公式発表日時：不明")}
+    </p>}
+    {current && !bankeiCheck && <p className="mt-2 text-[10px] text-slate-500">{t("観測日：")}{condition.observation_date} · {condition.location_name && t(condition.location_name)}</p>}
     {current && condition.new_snow_cm !== null && condition.snowfall_period && !last24Hours && <p className="mt-1 text-[10px] text-slate-500">
       {t("新雪の観測期間：")}{t(condition.snowfall_period)}
     </p>}

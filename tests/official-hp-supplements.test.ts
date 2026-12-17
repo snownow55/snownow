@@ -12,17 +12,25 @@ test("Asari only resolves a single same-day report link on its approved origin",
     relative+"?redirect=1", relative+"#page=1"]) assert.equal(asariReportUrl(link(candidate),date),null);
   assert.equal(asariReportUrl(link(relative)+link(relative),date),null);
 });
-test("Bankei never uses temperature changes to certify the depth", async () => {
+test("Bankei displays current website values without inventing timestamps", async () => {
   const resolver = productionReportResolver({rpc: async () => ({data:{temperature_current:true,snow_depth_current:false},error:null})} as never);
   const html = '<div class="slope_information"><ul><li><p>天候</p><span>雪</span></li><li><p>気温</p><p>-3℃</p></li><li><p>積雪</p><p>35cm</p></li></ul></div>';
   const at = new Date("2026-12-12T02:25:03Z");
   const adapter = facilityAdapter("bankei-html")!;
   const parsed = adapter.parse(html,at);
-  assert.equal(parsed.status,"missing");
+  assert.equal(parsed.status,"success");
   const report = await resolver({id:7, adapter_key:"bankei-html"} as never,html,parsed,at);
-  assert.deepEqual(report,{status:"success",observation_date:date,temperature:{value:-3,unit:"C"},snow_depth:null});
-  const stale = html.replace("</ul></div>", "</ul><p>更新：2026/12/11 08:30</p></div>");
-  assert.equal(await resolver({id:7, adapter_key:"bankei-html"} as never,stale,parsed,at),parsed);
+  assert.equal(report,parsed);
+  assert.deepEqual(parsed.temperature,{value:-3,unit:"C"});
+  assert.deepEqual(parsed.snow_depth,{value:35,unit:"cm"});
+  assert.equal(parsed.observed_at,null);
+  assert.equal(parsed.published_at,null);
+  assert.match(String(parsed.location_name),/HP確認日/);
+  for (const stamp of ["更新：2026/12/11 08:30","12/11現在","2026年12月11日"]) {
+    assert.equal(adapter.parse(html.replace("</ul>", "</ul><p>"+stamp+"</p>"),at).observation_date,"2026-12-11");
+  }
+  assert.equal(adapter.parse(html.replace("35cm","--"),at).snow_depth,null);
+  assert.equal(adapter.parse(html.replace("-3℃","--"),at).temperature,null);
 });
 
 test("Asari accepts plain and encoded spreadsheet names, never a different date or directory", () => {

@@ -284,6 +284,7 @@ const english = {
   "公式情報の発表日時": "Official report publication time",
   "公式発表時刻：": "Published:",
   "日報記載時刻：": "Time shown on daily report:",
+  "観測日時・公式発表日時：不明": "Observation and official publication times unknown",
   "公式HP確認時刻：": "Official website checked at:",
   "取得時刻：": "Retrieved:",
   "公式情報を見る": "View official source",
