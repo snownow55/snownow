@@ -12,8 +12,8 @@ export default function AccessPage() {
       <p className="mt-3 text-sm leading-relaxed"><Message text="朝のコンディションには、当日の有効な公式情報がある場合に表示します。未取得・未発表の数値を0として表示することはありません。" /></p>
     </section>
     <section className="ui-card mt-4 p-5">
-      <h2 className="text-lg font-bold"><Message text="投稿にはログインが必要です" /></h2>
-      <p className="mt-3 text-sm leading-relaxed"><Message text="投稿は無料です。メール確認済みのアカウントでログインしてください。投稿は全スキー場共通で60分に1回までです。" /></p>
+      <h2 className="text-lg font-bold"><Message text="会員登録なしでも投稿できます" /></h2>
+      <p className="mt-3 text-sm leading-relaxed"><Message text="投稿は無料です。匿名投稿を利用できる場合は、会員登録なしで投稿できます。投稿は全スキー場共通で60分に1回までです。" /></p>
     </section>
     <Link href="/" className="ui-secondary mt-6 w-full"><Message text="トップページへ戻る" /></Link>
   </div></PageShell>;

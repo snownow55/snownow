@@ -51,7 +51,7 @@ for (const width of [320, 390, 1280]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("link", { name: "閲覧方法を見る", exact: true }).click();
     await expect(page.getByRole("heading", { name: "ログインなしで無料閲覧", exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "投稿にはログインが必要です", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "会員登録なしでも投稿できます", exact: true })).toBeVisible();
     await expect(page.getByRole("main")).not.toContainText("月額500円");
     await expect(page.getByRole("main")).not.toContainText("チケット");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

@@ -51,6 +51,41 @@ for (const [device, locale, morning, live, name, quality, signIn, signUp, post, 
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
 
+    test("Bankei shows a check time only and Asari preserves the official snow type", async ({ page, request }) => {
+      const resorts = await (await request.get(fixture + "/rest/v1/resorts")).json();
+      const date = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+      const common = { status: "success", observation_date: date, fetched_at: new Date().toISOString(),
+        published_at: null, snowfall_period: null, new_snow_cm: null };
+      const id = (key: string) => resorts.find((r: { name: string }) => r.name === key).id;
+      await page.route("**/rest/v1/official_morning_conditions?*", route => route.fulfill({ json: [
+        { ...common, resort_id: id(bankei), observed_at: null, location_kind: "unspecified",
+          location_name: "観測地点不明（上記はHP確認日・観測／発表日時不明） / Check date only",
+          source_url: "https://www.bankei.co.jp/", snow_depth_cm: 60, temperature_c: -5, official_snow_quality: null },
+        { ...common, resort_id: id("朝里川温泉スキー場"), observed_at: common.fetched_at, location_kind: "summit",
+          location_name: "山頂", source_url: "https://asari-ski.com/", snow_depth_cm: 110, temperature_c: -10, official_snow_quality: "圧雪" },
+      ] }));
+      const [unknown, checked, snow] = {
+        ja: ["観測日時・公式発表日時：不明", "公式HP確認時刻：", "圧雪"],
+        en: ["Observation and official publication times unknown", "Official website checked at:", "Groomed snow"],
+        "zh-Hans": ["观测时间及官方发布时间不明", "官网查看时间：", "压雪"],
+        "zh-Hant": ["觀測時間及官方發布時間不明", "官網查看時間：", "壓雪"],
+      }[locale];
+      await page.goto("/");
+      const panel = (url: string) => page.locator('div[role="group"]').filter({ has: page.locator('a[href="' + url + '"]') });
+      const bank = panel("https://www.bankei.co.jp/");
+      await expect(bank).toContainText(unknown);
+      await expect(bank).toContainText(checked);
+      await expect(bank.locator("time")).toHaveCount(1);
+      await expect(bank).toContainText("60cm");
+      const asari = panel("https://asari-ski.com/");
+      await expect(asari).toContainText(snow);
+      await expect(asari).toContainText("110cm");
+      await expect(asari.locator("time")).toHaveCount(2);
+      await page.goto("/resort/" + encodeURIComponent(bankei));
+      await expect(bank).toContainText(unknown);
+      await expect(bank).toContainText(checked);
+    });
+
     test("PWA instructions, terms and privacy match the selected language", async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto("/terms");
@@ -61,6 +96,10 @@ for (const [device, locale, morning, live, name, quality, signIn, signUp, post, 
         "zh-Hant": ["使用條款", "隱私政策", "加入主畫面"],
       }[locale];
       await expect(page.locator("h1")).toHaveText(terms);
+      await expect(page.locator("main")).toContainText({
+        ja: "匿名投稿を利用できる場合", en: "When guest posting is available",
+        "zh-Hans": "开放匿名发帖时", "zh-Hant": "開放匿名發文時",
+      }[locale]);
       await page.locator("footer summary").filter({ hasText: install }).click();
       await expect(page.locator("footer details")).toContainText("Safari");
       await page.locator('footer a[href="/privacy"]').click();
