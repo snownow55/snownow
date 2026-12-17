@@ -155,6 +155,8 @@ test("additional live facilities stay in shadow without the existing live mode",
 
 test("confirmed, withheld, failed, and partial outcomes choose the correct later slots", async (t) => {
   for (const [facility, firstOutcome, expected] of [
+    ["asari", "partial", ["06:45", "07:00"]],
+    ["asari", "saved", ["06:45"]],
     ["kamui", "saved", ["06:45"]],
     ["kamui", "withheld", ["06:45", "07:00"]],
     ["kamui", "failed", ["06:45", "07:00"]],
@@ -172,7 +174,7 @@ test("confirmed, withheld, failed, and partial outcomes choose the correct later
         }
         const outcome = sent.length === 1 ? firstOutcome : "saved";
         if (call.url.pathname.endsWith("/jobs")) {
-          const markers = outcome === "partial" ? ["Official data saved", "Bankei readings still pending"]
+          const markers = outcome === "partial" ? ["Official data saved", facility === "asari" ? "Asari quality still pending" : "Bankei readings still pending"]
             : outcome === "withheld" ? ["Official data withheld"] : ["Official data saved"];
           return Response.json({jobs: [{conclusion: "success", steps: markers.map(name => ({name, conclusion: "success"}))}]});
         }

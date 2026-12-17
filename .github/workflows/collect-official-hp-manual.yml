@@ -41,7 +41,7 @@ jobs:
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Install Asari OCR tools
         if: inputs.facility == 'asari'
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends poppler-utils tesseract-ocr-eng tesseract-ocr python3-pil
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends poppler-utils tesseract-ocr-eng tesseract-ocr-jpn tesseract-ocr python3-pil
       - name: Collect official HP
         id: collect
         env:
@@ -55,6 +55,7 @@ jobs:
           set -euo pipefail
           node scripts/collect-official-hp-production.ts "$FACILITY" | tee "$RUNNER_TEMP/official-hp-result.json"
           result=$(jq -er '.result | select(. == "saved" or . == "duplicate" or . == "withheld")' "$RUNNER_TEMP/official-hp-result.json")
+          jq -r '"asari_quality_pending=\(.asariQualityPending // false)"' "$RUNNER_TEMP/official-hp-result.json" >> "$GITHUB_OUTPUT"
           pending=$(jq -r '.bankeiFieldsPending // false' "$RUNNER_TEMP/official-hp-result.json")
           printf 'result=%s\nbankei_fields_pending=%s\n' "$result" "$pending" >> "$GITHUB_OUTPUT"
       - name: Official data saved
@@ -63,6 +64,9 @@ jobs:
       - name: Official data withheld
         if: steps.collect.outputs.result == 'withheld'
         run: echo 'The existing collector withheld the report.'
+      - name: Asari quality still pending
+        if: inputs.facility == 'asari' && steps.collect.outputs.asari_quality_pending == 'true'
+        run: echo 'Weather saved. Retry missing snow quality in the next existing morning slot.'
       - name: Bankei readings still pending
         if: inputs.facility == 'bankei' && steps.collect.outputs.bankei_fields_pending == 'true'
         run: echo 'At least one reading still lacks independent freshness evidence.'

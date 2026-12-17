@@ -45,9 +45,12 @@ export function githubClient(token, request = fetch) {
       const steps = job?.steps ?? [];
       const marker = steps.find((step) => step.name === "Official data saved" && step.conclusion === "success");
       const partial = steps.some((step) => step.name === "Bankei readings still pending" && step.conclusion === "success");
+      const asariPending = facility === "asari" && steps.some((step) =>
+        step.name === "Asari quality still pending" && step.conclusion === "success");
       const withheld = steps.find((step) => step.name === "Official data withheld" && step.conclusion === "success");
       const collection = steps.find((step) => step.name === "Collect official HP" || step.name === "Verify production source and collect once");
       const result = run.conclusion !== "success" ? "failed"
+        : marker && asariPending ? "asari_partial"
         : marker ? (facility === "bankei" && partial ? "bankei_partial" : "saved_or_duplicate")
         : withheld ? "withheld" : "unverified";
       return { result, started: job?.started_at ?? run.run_started_at, completed: collection?.completed_at ?? job?.completed_at ?? null };
