@@ -387,18 +387,24 @@ export function inspectBankeiConditions(body: string, fetched: Date) {
     const matches = rows.flatMap((row, i) => row === label ? [rows[i + 1] ?? ""] : []);
     return matches.length === 1 ? matches[0] : "";
   };
-  const stamps = rows.filter(row => /^(?:観測(?:日時?|時刻)?|更新(?:日時?|時刻)?|発表(?:日時?|時刻)?)\s*[:：]/.test(row));
+  // Only weather-panel dates count. Never borrow the lift status timestamp.
+  const stamps = rows.filter(row => /^(?:観測|更新|発表)|\d{1,2}[/月]\d{1,2}/.test(row) || dateOn(row));
   const stamp = stamps.length === 1 ? stamps[0] : "";
-  const date = dateOn(stamp);
-  const at = date && dateAndTime(stamp, date);
+  const short = /(?:^|[^\d])(\d{1,2})[/月](\d{1,2})日?/.exec(stamp);
+  const today = japanDate(fetched);
+  const md = short && short[1].padStart(2, "0") + "-" + short[2].padStart(2, "0");
+  const date = dateOn(stamp) ?? (md && md <= today.slice(5) ? today.slice(0, 5) + md : null);
+  const at = date && dateAndTime(stamp, date, true);
   const timestamp = at ? Date.parse(at) : NaN;
   const validTime = Number.isFinite(timestamp) && timestamp <= fetched.getTime() && japanDate(new Date(timestamp)) === date
     ? at : null;
+  const validDay = date && date <= today && Number.isFinite(Date.parse(date)) &&
+    new Date(date).toISOString().slice(0, 10) === date && (!at || validTime);
   const observed_at = stamp.startsWith("観測") ? validTime : null;
   const published_at = stamp.startsWith("観測") ? null : validTime;
   return {
     fetched_at: fetched.toISOString(),
-    observation_date: validTime ? date : null,
+    observation_date: validDay ? date : null,
     hasDateMarker: stamps.length > 0,
     observed_at,
     published_at,
@@ -412,11 +418,17 @@ function bankei(body: unknown, fetched: Date) {
   if (typeof body !== "string") throw new Error("Expected HTML");
   const today = japanDate(fetched);
   const source = inspectBankeiConditions(body, fetched);
-  if (!source || source.observation_date !== today || (!source.temperature && !source.snow_depth)) {
+  if (!source || (source.hasDateMarker && !source.observation_date) || (!source.temperature && !source.snow_depth)) {
     return { status: "missing", observation_date: today };
   }
   const { observation_date, observed_at, published_at, temperature, snow_depth } = source;
-  return { status: "success", observation_date, observed_at, published_at, temperature, snow_depth };
+  // The installed iOS client always prints the partition date beside the location.
+  // Qualify that date inline. Never synthesize an observation or a publication time.
+  const location_name = !observation_date
+    ? "観測地点不明（上記はHP確認日・観測／発表日時不明） / Check date only"
+    : undefined;
+  return { status: "success", observation_date: observation_date ?? today, observed_at, published_at,
+    location_name, temperature, snow_depth };
 }
 
 function sanlaiva(body: unknown, fetched: Date) {

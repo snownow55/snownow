@@ -77,18 +77,15 @@ export function productionReportResolver(client: Pick<SupabaseClient, "rpc">, re
       const url = asariReportUrl(body, japanDate(fetched));
       return url ? (await asariReport(url, fetched, request) ?? parsed) : parsed;
     }
-    if (source.adapter_key !== "bankei-html" || (parsed as { status?: string })?.status === "success") return parsed;
+    // Keep the private midnight diagnostic. Morning publication never depends on it.
+    if (source.adapter_key !== "bankei-html" || new Date(fetched.getTime() + 9 * 3600_000).toISOString().slice(11, 16) >= "06:45") return parsed;
     const sample = inspectBankeiConditions(body, fetched);
     if (!sample || sample.hasDateMarker || (!sample.temperature && !sample.snow_depth)) return parsed;
-    const { data, error } = await client.rpc("confirm_bankei_official_sample", {
+    const { error } = await client.rpc("confirm_bankei_official_sample", {
       p_source_id: source.id, p_fetched_at: fetched.toISOString(),
       p_temperature: sample.temperature?.value ?? null, p_depth: sample.snow_depth?.value ?? null,
     });
     if (error) throw new Error("Bankei freshness check failed");
-    const temperature = data?.temperature_current === true ? sample.temperature : null;
-    const snow_depth = data?.snow_depth_current === true ? sample.snow_depth : null;
-    return temperature || snow_depth
-      ? { status: "success", observation_date: japanDate(fetched), temperature, snow_depth }
-      : parsed;
+    return parsed;
   };
 }
