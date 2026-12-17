@@ -104,6 +104,15 @@ for (const [device, locale, morning, live, name, quality, signIn, signUp, post, 
       await expect(page.locator("footer details")).toContainText("Safari");
       await page.locator('footer a[href="/privacy"]').click();
       await expect(page.locator("h1")).toHaveText(privacy);
+      const policy = page.locator("main");
+      const disclosures = {
+        ja: ["Supabaseの匿名認証で利用者ID", "認証用トークン", "投稿履歴には引き継がれません"],
+        en: ["Supabase anonymous authentication assigns you a user ID", "verification token", "do not transfer"],
+        "zh-Hans": ["匿名身份验证分配用户 ID", "验证令牌", "不会转入"],
+        "zh-Hant": ["匿名驗證分配使用者 ID", "驗證權杖", "不會轉入"],
+      }[locale];
+      for (const text of disclosures) await expect(policy).toContainText(text);
+      await expect(policy.getByRole("link", { name: "hCaptcha" })).toHaveAttribute("href", "https://www.hcaptcha.com/privacy");
       expect(await page.evaluate(async () => (await (await fetch("/manifest.webmanifest")).json()).lang)).toBe(locale);
     });
 
