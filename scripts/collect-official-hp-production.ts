@@ -62,6 +62,7 @@ export async function collectProductionHp(
 ) {
   const { target, adapter, approval } = config;
   let withheld = false;
+  let asariQualityPending = false;
   const bankei = { fieldsPending: false, baselineOnly: false };
   let acquisitionFailure: FailureCode | null = null;
   const [result] = await collectOfficialConditions([approval], {
@@ -84,6 +85,7 @@ export async function collectProductionHp(
         withheld = ["missing", "stale", "success"].includes(observation.status);
         throw new Error("HP_READING_WITHHELD");
       }
+      asariQualityPending = target.key === "asari-report-pdf" && !observation.official_snow_quality;
       bankei.fieldsPending = target.key === "bankei-html" && (observation.temperature_c === null || observation.snow_depth_cm === null);
       return store.store(source, observation);
     },
@@ -91,6 +93,7 @@ export async function collectProductionHp(
   if (acquisitionFailure) return { id: approval.id, result: "acquisition_error" as const, failure: acquisitionFailure };
   if (bankei.baselineOnly) return { id: approval.id, result: "withheld" as const, baselineOnly: true };
   if (withheld) return { id: approval.id, result: "withheld" as const };
+  if (asariQualityPending && ["saved", "duplicate"].includes(result.result)) return { ...result, asariQualityPending: true };
   return bankei.fieldsPending && ["saved", "duplicate"].includes(result.result)
     ? { ...result, bankeiFieldsPending: true } : result;
 }

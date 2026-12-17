@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 
 ocr = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/check-asari-daily-report.py"))
 reports = {
+    "20261218072613": ("07:24", -5, 100, 1, 55),
     "20261217073803": ("07:36", -10, 110, -5, 60),
     "20261212074517": ("07:23", -6, 80, -3, 40),
     "20261213080506": ("07:56", -7, 80, -4, 40),
@@ -38,14 +39,19 @@ class WeatherGrid(unittest.TestCase):
         row = label + "圧雪（Groomed）／ 粉雪 （ Powder）"
         self.assertEqual(ocr["text_quality"]([row]), "圧雪／粉雪")
         self.assertEqual(ocr["text_quality"]([label + "粉雪"]), "粉雪")
-        for rows in ([], [row, row], [row + "／不明"], [label + "圧雪(Powder)"]):
+        for rows in ([], [row + "／不明"], [label + "圧雪(Powder)"], [row, label + "湿雪"]):
             self.assertIsNone(ocr["text_quality"](rows))
-        self.assertEqual(ocr["scanned_quality"]("Snow Conditions (Groomed) / (Powder)"), "圧雪／粉雪")
-        self.assertEqual(ocr["scanned_quality"]("# / Snow Conditions | FES (Groomed)"), "圧雪")
-        self.assertEqual(ocr["scanned_quality"]("Snow Conditions （ Powder ）"), "粉雪")
-        for line in ("Snow Conditions (Groomed) /", "Snow Conditions (Wet)", "Weather (Groomed) (Powder)",
-                     "Snow Conditions (Groomed) (Powder) (Wet)"):
-            self.assertIsNone(ocr["scanned_quality"](line))
+        for rows, expected in [
+            ([row, row], "圧雪／粉雪"),
+            (["雪質：湿雪"], "湿雪"), (["Snow conditions Wet"], "湿雪"),
+            (["雪質／Snow Conditions", "湿雪（Wet）"], "湿雪"),
+            (["雪質 湿雪（Wet）／湿雪（Wet）"], "湿雪"),
+            (["雪質 乾雪・ざらめ雪／乾雪"], "乾雪／ざらめ雪"),
+            (["雪質／Snow Conditions 硬めの圧雪"], "硬めの圧雪"),
+            (["雪質／Snow Conditions 圧雪(Groomed) 粉雪(Powder)"], "圧雪／粉雪"),
+            (["雪質 不明"], None), (["天候 湿雪"], None), (["雪質 —"], None),
+        ]:
+            self.assertEqual(ocr["text_quality"](rows), expected, rows)
 
     def test_moving_grid_and_missing_boundary(self):
         for left, top in [(225, 517), (224, 532), (234, 436), (135, 345), (315, 640)]:
@@ -72,7 +78,7 @@ def verify_pdf(path):
     assert result["report_at"] == f"{day}T{stamp}:00+09:00"
     assert [(s["location_kind"], s["temperature"]["value"], s["snow_depth"]["value"])
             for s in result["stations"]] == [("summit", peak, depth), ("base", base, base_depth)]
-    expected = "圧雪" if path.stem == "20261217073803" else "圧雪／粉雪"
+    expected = {"20261217073803": "圧雪", "20261218072613": "湿雪"}.get(path.stem, "圧雪／粉雪")
     assert all(s["snow_quality"] == expected for s in result["stations"]), result
     print(path.name, "OK")
 
