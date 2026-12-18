@@ -287,6 +287,8 @@ const english = {
   "新雪の観測期間：": "New snow measurement period:",
   "情報時刻：": "Observation time:",
   "公式情報の発表日時": "Official report publication time",
+  "観測時刻：": "Observed at: ",
+  "X投稿時刻：": "Posted on X: ",
   "公式発表時刻：": "Published:",
   "日報記載時刻：": "Time shown on daily report:",
   "観測日時・公式発表日時：不明": "Observation and official publication times unknown",

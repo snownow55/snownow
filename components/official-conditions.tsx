@@ -1,4 +1,5 @@
 "use client";
+import { LiftStatus } from "./lift-status";
 import { officialQualityLabel } from "@/lib/i18n/official-quality";
 import { useLanguage } from "@/components/language-provider";
 
@@ -11,6 +12,7 @@ export function OfficialConditions({ condition, now, loading }: { condition?: Of
   const last24Hours = current && condition.snowfall_period === "24時間";
   const bankeiCheck = current && condition.source_url === "https://www.bankei.co.jp/" &&
     !condition.observed_at && !condition.published_at && condition.location_name?.includes("HP確認日");
+  const hinata = condition?.source_url === "https://x.com/hinata_ski" || condition?.source_url.startsWith("https://x.com/hinata_ski/status/");
   const fields: [string, string][] = [
     [last24Hours ? "24時間降雪量" : "新雪量", current && condition.new_snow_cm !== null
       ? last24Hours ? `${condition.new_snow_cm}cm` : t("新雪 +{snow}cm", { snow: condition.new_snow_cm })
@@ -21,6 +23,7 @@ export function OfficialConditions({ condition, now, loading }: { condition?: Of
   if (current && condition.official_snow_quality?.trim()) fields.push(["公式雪質", officialQualityLabel(locale, condition.official_snow_quality)]);
   const showTime = (time: string) => <time dateTime={time}>{new Date(time).toLocaleString(locale, { timeZone: "Asia/Tokyo" })}</time>;
   return <div role="group" aria-label={t("朝の公式情報")} aria-busy={loading || undefined}>
+    {condition?.source_url === "https://www.rinyu.co.jp/kurodake/" && <LiftStatus />}
     {status && <p className="mb-2 text-xs text-slate-500">{t(status)}</p>}
     <dl className="grid grid-cols-2 gap-2">
       {fields.map(([label, value]) => <div key={label} className="min-w-0 rounded-lg bg-brand-soft px-3 py-2">
@@ -40,8 +43,10 @@ export function OfficialConditions({ condition, now, loading }: { condition?: Of
       <p className="mt-2 text-[10px] text-slate-500">{t("情報時刻：")}{showTime(condition.observed_at)}</p>}
     {current && condition.observed_at && condition.source_url === "https://asari-ski.com/" &&
       <p className="mt-2 text-[10px] text-slate-500">{t("日報記載時刻：")}{showTime(condition.observed_at)}</p>}
-    {current && condition.published_at && <p aria-label={t("公式情報の発表日時")} className="mt-2 text-[10px] text-slate-500">
-      {t("公式発表時刻：")}{showTime(condition.published_at)}
+    {current && condition.observed_at && hinata &&
+      <p className="mt-2 text-[10px] text-slate-500">{t("観測時刻：")}{showTime(condition.observed_at)}</p>}
+    {current && condition.published_at && <p aria-label={t(hinata ? "X投稿時刻：" : "公式情報の発表日時")} className="mt-2 text-[10px] text-slate-500">
+      {t(hinata ? "X投稿時刻：" : "公式発表時刻：")}{showTime(condition.published_at)}
     </p>}
     {current && condition.fetched_at && <p className="mt-1 text-[10px] text-slate-500">
       {t(condition.source_url === "https://www.bankei.co.jp/" ? "公式HP確認時刻：" : "取得時刻：")}{showTime(condition.fetched_at)}
