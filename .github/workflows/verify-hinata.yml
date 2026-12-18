@@ -1,0 +1,36 @@
+name: Verify Hinata daily X fields once
+on:
+  push:
+    branches: [feat/kurodake-official-conditions]
+    paths: [.github/workflows/verify-hinata.yml]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.run_attempt == 1 && github.event.head_commit.message == 'Verify approved Hinata 2026-12-18 daily readings'
+    runs-on: ubuntu-24.04
+    environment: official-development
+    timeout-minutes: 3
+    steps:
+      - name: Read official public fields only
+        env:
+          TOKEN: ${{ secrets.X_API_BEARER_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          if(!process.env.TOKEN || new Date(Date.now()+32400000).toISOString().slice(0,10)!=='2026-12-18')throw Error('Missing credential or expired');
+          async function get(path){
+            const r=await fetch('https://api.x.com/2/users/'+path,{headers:{authorization:'Bearer '+process.env.TOKEN},redirect:'error'});
+            console.log('X HTTP',r.status);
+            if(!r.ok)throw Error('X unavailable');
+            return r.json()
+          }
+          const {data:u}=await get('by/username/hinata_ski');
+          if(u.username.toLowerCase()!=='hinata_ski'||!/^\d+$/.test(u.id))throw Error('Unexpected account');
+          console.log('PUBLIC ACCOUNT',u.id);
+          const q=await get(u.id+'/tweets?start_time=2026-12-17T15:00:00Z&max_results=5&exclude=replies,retweets&tweet.fields=author_id,created_at,text,withheld,referenced_tweets');
+          console.log('COUNT',q.meta?.result_count);
+          for(const p of q.data??[]){
+            if(p.author_id!==u.id||p.withheld||p.referenced_tweets?.length)continue;
+            console.log('BULLETIN',JSON.stringify([p.id,p.created_at,p.text.split(/\r?\n/).filter(s=>/気温|積雪|新雪|降雪|雪質|現在|本日|月18日|12\/18/.test(s)).map(s=>s.slice(0,70))]));
+          }
+          NODE
