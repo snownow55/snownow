@@ -155,6 +155,8 @@ test("additional live facilities stay in shadow without the existing live mode",
 
 test("confirmed, withheld, failed, and partial outcomes choose the correct later slots", async (t) => {
   for (const [facility, firstOutcome, expected] of [
+    ["asari", "partial", ["06:45", "07:00"]],
+    ["asari", "saved", ["06:45"]],
     ["kamui", "saved", ["06:45"]],
     ["kamui", "withheld", ["06:45", "07:00"]],
     ["kamui", "failed", ["06:45", "07:00"]],
@@ -172,7 +174,7 @@ test("confirmed, withheld, failed, and partial outcomes choose the correct later
         }
         const outcome = sent.length === 1 ? firstOutcome : "saved";
         if (call.url.pathname.endsWith("/jobs")) {
-          const markers = outcome === "partial" ? ["Official data saved", "Bankei readings still pending"]
+          const markers = outcome === "partial" ? ["Official data saved", facility === "asari" ? "Asari quality still pending" : "Bankei readings still pending"]
             : outcome === "withheld" ? ["Official data withheld"] : ["Official data saved"];
           return Response.json({jobs: [{conclusion: "success", steps: markers.map(name => ({name, conclusion: "success"}))}]});
         }
@@ -227,4 +229,13 @@ test("Bankei moves one follow-up to a private same-day baseline without skipping
     await run.tick(at + minute);
   }
   assert.deepEqual(slots, times.map(time => "2026-12-07/bankei/" + time));
+});
+
+test("Hinata is isolated to three daily X windows", () => {
+  const hits=[];
+  for(let i=0;i<1440;i++){
+    const at=Date.parse("2026-12-18T00:00:00+09:00")+i*60000;
+    for(const slot of dueSlots(at)) if(slot.facility==="hinata"&&slot.planned===at)hits.push(slot.key.slice(-5));
+  }
+  assert.deepEqual(hits,["07:05","08:05","09:05"]);
 });

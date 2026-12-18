@@ -3,6 +3,7 @@
 import argparse
 import json
 from datetime import datetime
+from collections import Counter
 from pathlib import Path
 import re
 import subprocess
@@ -72,38 +73,108 @@ def report_boxes(page):
         for station, a, b in [("peak", divider, middle), ("base", middle, right)]:
             boxes[station + "_" + label] = (a + 10, top, b - 10, bottom)
     # One merged conditions row applies to both stations.
-    boxes["quality"] = (left + 10, grid[6] + 9, right - 10, grid[7] - 9)
+    boxes["quality_label"] = (left + 10, grid[6] + 9, divider - 10, grid[7] - 9)
+    boxes["quality"] = (divider + 10, grid[6] + 9, right - 10, grid[7] - 9)
     return boxes
 
 
+# Prefer the published Japanese term. English is corroboration for scans
+# where the short Japanese glyphs are much harder to distinguish.
+ENGLISH = {
+    "groomed": "圧雪", "powder": "粉雪", "wet": "湿雪", "dry": "乾雪",
+    "packed": "圧雪", "fresh": "新雪", "hard": "硬雪",
+}
+LABEL = re.compile(r"^(?:雪質(?:/?snowconditions?)?|snowconditions?)[:|]?", re.I)
+JAPANESE = r"[一-龯ぁ-んァ-ヶー]{1,16}"
+
+
+def compact(value):
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value))
+
+
+def quality_value(value, scan=False):
+    value = compact(value).strip("|")
+    # Each bilingual pair must be accounted for, including repeated entries.
+    if scan:
+        value = re.sub(r"(?<=\))[ノン“”~]+", "/", value)
+    value = re.sub(r"(?<=\))(?=[一-龯(])", "/", value)
+    terms = []
+    for part in re.split(r"[/、,・+&]", value):
+        pair = re.fullmatch(r"([^()]{0,16})\(([a-zA-Z]+)\)", part)
+        if pair:
+            jp, en = pair.groups()
+            mapped = ENGLISH.get(en.lower())
+            if jp in ENGLISH.values() and mapped and jp != mapped:
+                return None
+            if scan and mapped:
+                term = mapped
+            elif re.fullmatch(JAPANESE, jp):
+                term = jp
+            elif not jp and mapped:
+                term = mapped
+            else:
+                return None
+        elif part.lower() in ENGLISH:
+            term = ENGLISH[part.lower()]
+        elif re.fullmatch(JAPANESE, part):
+            term = part
+        else:
+            return None
+        if term in {"未発表", "なし", "不明", "未定", "未計測"}:
+            return None
+        if scan and term not in ENGLISH.values() and not term.endswith(("雪", "バーン", "ザラメ")):
+            return None
+        if term not in terms:
+            terms.append(term)
+    return "／".join(terms) if 0 < len(terms) <= 5 else None
+
+
 def text_quality(rows):
-    labels = [re.sub(r"\s+", "", unicodedata.normalize("NFKC", row)) for row in rows]
-    prefix = "雪質/SnowConditions"
-    values = [row[len(prefix):] for row in labels if row.startswith(prefix)]
-    if len(values) != 1:
-        return None
-    terms = {"圧雪(Groomed)": "圧雪", "粉雪(Powder)": "粉雪", "圧雪": "圧雪", "粉雪": "粉雪"}
-    parts = values[0].split("/")
-    if len(set(parts)) != len(parts) or not all(part in terms for part in parts):
-        return None
-    return "／".join(terms[part] for part in parts)
+    values = []
+    for i, row in enumerate(rows):
+        line = compact(row)
+        label = LABEL.match(line)
+        if not label:
+            continue
+        value = line[label.end():]
+        if not value and i + 1 < len(rows):
+            value = compact(rows[i + 1])
+            value = re.sub(r"^/?SnowConditions?[:|]?", "", value, flags=re.I)
+        values.append(quality_value(value))
+    return values[0] if values and len(set(values)) == 1 else None
 
 
-def scanned_quality(line):
-    # Match the entire grid row at multiple scales. Japanese glyphs are noisy
-    # in English OCR, but the parenthesized English labels are unambiguous.
-    line = re.sub(r"\s+", "", unicodedata.normalize("NFKC", line)).lower()
-    match = re.fullmatch(r"[^()]{0,18}snowconditions?([^()]{0,12}\([a-z]+\)(?:[^()]{0,12}\([a-z]+\))?)", line)
-    if not match:
-        return None
-    terms = {"groomed": "圧雪", "powder": "粉雪"}
-    parts = re.findall(r"\(([a-z]+)\)", match[1])
-    if len(set(parts)) != len(parts) or not all(part in terms for part in parts):
-        return None
-    return "／".join(terms[part] for part in parts)
+def scanned_quality(page, boxes, path):
+    """Read the label and value independently, requiring agreement across scales."""
+    def recognize(name, lang, scale):
+        cell = page.crop(boxes[name])
+        scaled = cell.resize((round(cell.width * scale), round(cell.height * scale)), Image.Resampling.LANCZOS)
+        ImageOps.expand(scaled, border=16, fill=255).save(path)
+        return compact(run("tesseract", str(path), "stdout", "-l", lang, "--psm", "7", timeout=2))
+
+    if not any(re.search(r"雪質|snowconditions?", recognize("quality_label", lang, 1), re.I)
+               for lang in ("eng", "jpn")):
+        return None, "label_unreadable"
+    votes = Counter()
+    for scale in (1, 1.4, 2):
+        # English OCR can turn the separator and adjacent Japanese into
+        # punctuation. Only accept a complete sequence of parenthesized terms.
+        line = recognize("quality", "eng", scale)
+        if re.fullmatch(r"(?:[^()]{0,12}\([A-Za-z]+\)){1,5}", line):
+            english = re.findall(r"\([A-Za-z]+\)", line)
+            value = quality_value("/".join(english), scan=True)
+        else:
+            value = quality_value(line, scan=True)
+        if not value:
+            value = quality_value(recognize("quality", "jpn", scale), scan=True)
+        if value:
+            votes[value] += 1
+            if votes[value] >= 2:
+                return value, None
+    return None, "ocr_disagreement" if votes else "empty_or_unreadable_cell"
 
 
-def read_cell(cell, path, numeric, verify, quality=False):
+def read_cell(cell, path, numeric, verify):
     # Ignore isolated scanner specks when finding the bounding box, but
     # recognize the original pixels so thin minus signs survive.
     bounds = ImageOps.invert(cell.filter(ImageFilter.MedianFilter(3))).getbbox()
@@ -115,8 +186,8 @@ def read_cell(cell, path, numeric, verify, quality=False):
     def recognize(scale):
         resized = cell.resize((round(cell.width * scale), round(cell.height * scale)), Image.Resampling.LANCZOS)
         ImageOps.expand(resized, border=16, fill=255).save(path)
-        line = run("tesseract", str(path), "stdout", "-l", "eng", "--psm", "7", *options, timeout=2 if quality else 8).strip()
-        return scanned_quality(line) if quality else line
+        line = run("tesseract", str(path), "stdout", "-l", "eng", "--psm", "7", *options, timeout=8).strip()
+        return line
 
     first = recognize(1)
     if not verify:
@@ -171,12 +242,15 @@ def scanned_cells(pdf):
                 raise ValueError("Unexpected report image dimensions")
             gray = page.convert("L")
             cells = {}
-            for name, box in report_boxes(gray).items():
+            boxes = report_boxes(gray)
+            for name, box in boxes.items():
+                if name == "quality_label":
+                    continue
                 if name == "quality":
                     try:
-                        cells[name] = read_cell(gray.crop(box), root / "cell.png", False, True, quality=True)
+                        cells[name], cells["quality_issue"] = scanned_quality(gray, boxes, root / "cell.png")
                     except (subprocess.SubprocessError, OSError):
-                        cells[name] = None
+                        cells[name], cells["quality_issue"] = None, "ocr_execution_error"
                     continue
                 numeric = name.endswith(("_depth", "_temp"))
                 cells[name] = read_cell(gray.crop(box), root / "cell.png", numeric, numeric or name == "time")
@@ -214,7 +288,8 @@ def inspect_report(pdf, checked_at):
             "observation_date": report_at.date().isoformat(), "location_kind": kind, "location_name": name,
             "snow_depth": depth, "temperature": temperature, "snow_quality": cells["quality"] or None,
         })
-    return {"report_at": report_at.isoformat(), "checked_at": checked_at.isoformat(), "stations": stations}
+    return {"quality_issue": None if cells["quality"] else cells.get("quality_issue", "text_label_or_value_unreadable"),
+            "format": "text" if text.strip() else "scan", "report_at": report_at.isoformat(), "checked_at": checked_at.isoformat(), "stations": stations}
 
 
 if __name__ == "__main__":

@@ -1,0 +1,58 @@
+name: Check Hinata collection
+run-name: ${{ inputs.slot && format('Official HP {0}', inputs.slot) || 'Check Hinata collection' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      facility:
+        description: Collector facility key
+        required: true
+        type: string
+      slot:
+        description: Scheduler execution slot
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    if: >-
+      github.repository == 'snownow55/snownow' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'snownow55/snownow/.github/workflows/collect-hinata.yml@refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.facility == 'hinata' && github.run_attempt == 1
+    environment: official-production
+    concurrency:
+      group: official-production-${{ inputs.facility }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Collect official HP
+        id: collect
+        env:
+          SLOT: ${{ inputs.slot }}
+          OFFICIAL_SUPABASE_URL: ${{ vars.OFFICIAL_SUPABASE_URL }}
+          OFFICIAL_SUPABASE_SERVICE_KEY: ${{ secrets.OFFICIAL_SUPABASE_SERVICE_KEY }}
+          X_API_BEARER_TOKEN: ${{ secrets.X_API_BEARER_TOKEN }}
+        run: |
+          set -euo pipefail
+          node scripts/collect-hinata.ts | tee "$RUNNER_TEMP/result"
+          echo "result=$(awk '/^RESULT /{print $2}' "$RUNNER_TEMP/result")" >> "$GITHUB_OUTPUT"
+      - name: Official data saved
+        if: steps.collect.outputs.result == 'saved' || steps.collect.outputs.result == 'duplicate'
+        run: echo "Published"
+      - name: Official data withheld
+        if: steps.collect.outputs.result == 'withheld'
+        run: echo "Not available"

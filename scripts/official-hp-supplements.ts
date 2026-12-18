@@ -58,10 +58,14 @@ async function asariReport(url: string, fetched: Date, request: typeof fetch) {
     await writeFile(file, Buffer.concat(chunks));
     const script = fileURLToPath(new URL("./check-asari-daily-report.py", import.meta.url));
     const { stdout } = await run("python3", [script, file, "--checked-at", fetched.toISOString()],
-      { timeout: 20_000, maxBuffer: 16_384 });
+      { timeout: 30_000, maxBuffer: 16_384, env: { ...process.env, OMP_THREAD_LIMIT: "1" } });
     const report = JSON.parse(stdout);
     const summit = report.stations?.find((station: { location_kind?: string; status?: string }) =>
       station.location_kind === "summit" && station.status === "success");
+    if (summit && !summit.snow_quality) {
+      console.warn(JSON.stringify({ facility: "asari", field: "official_snow_quality",
+        format: report.format, reason: report.quality_issue ?? "missing", report_at: report.report_at }));
+    }
     return summit ? { ...summit, observed_at: report.report_at } : null;
   } catch {
     throw new CollectionFailure("invalid_response");
