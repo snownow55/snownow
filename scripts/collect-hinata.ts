@@ -15,10 +15,13 @@ async function run() {
   const delay=Date.now()-Date.parse(day+"T"+time+":00+09:00");
   if(slot && (slot!==day+"/hinata/"+time || !schedule.find(s=>s.facility==="hinata")?.times.includes(time) ||
       !(delay>=0 && delay<20*60000)))throw Error("Invalid slot");
-  const {data,error}=await db.from("official_morning_conditions").select("status,observation_date,source_url").eq("resort_id",36).maybeSingle();
-  if(error||data?.source_url!=="https://x.com/hinata_ski")throw Error("Unverified source");
   console.log("PROD_X_CONFIGURED",Boolean(env.X_API_BEARER_TOKEN));
-  if(data.status==="success" && data.observation_date===day)return "duplicate";
+  const response=await fetch("https://snowviking.jp/api/operations/hinata", {
+    redirect:"error",cache:"no-store",signal:AbortSignal.timeout(10000)
+  });
+  const state=response.ok ? await response.json() : null;
+  if(state?.day!==day || typeof state.published!=="boolean")throw Error("Unverified source");
+  if(state.published)return "duplicate";
   if(!slot || !env.X_API_BEARER_TOKEN)throw Error("Missing schedule or X credential");
   return collectHinata(createCollectionStore(db),9,"1171703824903364608",env.X_API_BEARER_TOKEN,
     async current=>current===day,fetch,()=>new Date());
