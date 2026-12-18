@@ -12,7 +12,7 @@
 
 ## オフライン画面テスト
 
-ルートと mobile で npm ci を実施し、配布構成の環境変数を設定した状態で npm run ios:prepare --prefix mobile を実行する。Node 22.18 以降と Playwright Chromium を使用。公開 REST の同一日付の配列を resorts.json、regions.json、official_morning_conditions.json（8施設）として作業用ディレクトリに用意し、ルートから次を実行する。
+ルートと mobile で npm ci を実施し、配布構成の環境変数を設定した状態で npm run ios:prepare --prefix mobile を実行する。Node 22.18 以降と Playwright Chromium を使用。公開 REST の同一日付の配列を resorts.json、regions.json、official_morning_conditions.json（9施設）として作業用ディレクトリに用意し、ルートから次を実行する。
 
 ```sh
 node mobile/scripts/check-bundled-ui.cjs /path/to/snapshots

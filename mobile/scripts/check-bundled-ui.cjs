@@ -9,7 +9,7 @@ const dir = resolve(process.argv[2]);
 const snapshot = (name) =>
   JSON.parse(fs.readFileSync(resolve(dir, name + ".json"), "utf8"));
 const rows = snapshot("official_morning_conditions");
-assert.equal(new Set(rows.map((r) => r.resort_id)).size, 8);
+assert.equal(new Set(rows.map((r) => r.resort_id)).size, 9);
 const root = "mobile/ios/App/App/public";
 const base = "https://localhost";
 const mkSession = (guest) => {
@@ -103,6 +103,13 @@ const mkSession = (guest) => {
         };
       });
       await c.exposeFunction("sendTestReport", (args) => {
+        if (args.url === "https://snowviking.jp/api/operations/kurodake") {
+          assert.equal(args.method, "GET");
+          assert.deepEqual(args.headers, {Accept:"application/json"});
+          const stamp = new Date().toISOString();
+          return {status:200,data:{source:"https://www.rinyu.co.jp/kurodake/",checkedAt:stamp,updatedAt:stamp,
+            windMs:15,lines:[{kind:"ropeway",state:"suspended",reason:"wind"},{kind:"lift",state:"partial",reason:null}]}};
+        }
         assert.equal(args.url, "https://snowviking.jp/api/posts");
         assert.equal(
           args.headers.authorization,
@@ -194,7 +201,14 @@ const mkSession = (guest) => {
           if (row.snow_depth_cm != null)
             assert.ok(txt.includes(row.snow_depth_cm + "cm"));
         }
-        console.log(lang, "8 snapshot records rendered");
+        const wind = {ja:"強風",en:"Strong winds","zh-Hans":"强风","zh-Hant":"強風"}[lang];
+        await p.getByRole("status").filter({hasText:wind}).first().waitFor();
+        await go("/resort/"+encodeURIComponent("大雪山黒岳スキー場"));
+        await p.getByRole("status").filter({hasText:wind}).first().waitFor();
+        await check();
+        await go("/");
+        await p.getByRole("searchbox").waitFor();
+        console.log(lang, "9 snapshot records rendered");
         const search = p.getByRole("searchbox");
         for (const term of ["ばんけい", "札幌盘溪", "札幌盤溪"]) {
           await search.fill("");

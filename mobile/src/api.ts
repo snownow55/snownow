@@ -19,6 +19,15 @@ if (base.username || base.password || base.pathname !== "/" || base.search || ba
 export function initializeApi() {
   const original = window.fetch.bind(window);
   window.fetch = async (input, init) => {
+    // Public read only. Never forward auth headers or a body to this endpoint.
+    if (input === "/api/operations/kurodake" && (init?.method ?? "GET") === "GET") {
+      if (!Capacitor.isNativePlatform()) return original(base.origin + input, { ...init, credentials: "omit" });
+      const result = await CapacitorHttp.request({
+        url: base.origin + input, method: "GET", headers: { Accept: "application/json" },
+        connectTimeout: 8000, readTimeout: 10000, disableRedirects: true,
+      });
+      return Response.json(result.status === 200 ? result.data : null);
+    }
     if (typeof input !== "string" || !allowedPaths.has(input)) return original(input, init);
     if (directDevelopmentPosts) return developmentPosts(supabase, input, init);
     const { data, error } = supabase ? await supabase.auth.getSession() : { data: { session: null }, error: null };
