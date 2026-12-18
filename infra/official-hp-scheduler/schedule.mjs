@@ -15,6 +15,9 @@ export const schedule = [
   times: [...new Set([...morningChecks, ...followUp, ...refresh])].sort(),
 }));
 
+// Paid reads use three separate slots. A saved report suppresses the rest of the day.
+schedule.push({facility:"hinata", workflow:"collect-hinata.yml", refresh:[], times:["07:05","08:05","09:05"]});
+
 const minute = 60_000;
 const day = 24 * 60 * minute;
 export const timeZoneOffset = 9 * 60 * minute;

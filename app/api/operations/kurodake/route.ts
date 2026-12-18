@@ -29,7 +29,7 @@ const readPanel = unstable_cache(
 
 export async function GET() {
   // Separate from the existing morning-condition permission and collection.
-  if (process.env.KURODAKE_OPERATIONS_APPROVED !== "true")
+  if (process.env.VERCEL_ENV !== "production" || process.env.KURODAKE_OPERATIONS_DISABLED === "true")
     return new Response(null, { status: 404 });
   const now = new Date();
   const local = new Date(+now + 9 * 3600000);

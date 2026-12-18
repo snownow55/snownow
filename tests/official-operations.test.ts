@@ -74,7 +74,8 @@ test("Hinata distinguishes explicit zero, new snow, depth, post and observation 
   const partial = parse(
     "本日の雪情報\n積雪：10cm\n新雪：—\n24時間降雪量：20cm\n雪質：不明",
   )!;
-  assert.equal(partial.new_snow_cm, null);
+  assert.equal(partial.new_snow_cm, 20);
+  assert.equal(partial.snowfall_period, "24時間");
   assert.equal(partial.observed_at, null);
   assert.equal(partial.official_snow_quality, null);
 });
@@ -178,4 +179,9 @@ test("Hinata checks source, permission and budget before a paid read and stores 
   assert.equal(await run(true, true), "saved");
   assert.equal(calls, 1);
   assert.equal(writes, 1);
+});
+
+test("Hinata dated inline weather and explicit 24h zero", () => {
+  const row = parse("12/18(金) 曇 ＋1℃ 積雪25cm\n24時間降雪0cm")!;
+  assert.deepEqual([row.temperature_c,row.snow_depth_cm,row.new_snow_cm,row.snowfall_period,row.observed_at,row.official_snow_quality],[1,25,0,"24時間",null,null]);
 });

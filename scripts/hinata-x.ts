@@ -63,7 +63,12 @@ export function parseHinataTimeline(
     const rows = text
       .split(/[\n、,]/)
       .map((s) => s.trim().replace(/^[■●◆・]\s*/, ""));
-    if (!rows.some((r) => heading.test(r))) continue;
+    // Dated weather line, e.g. month/day, weekday, weather, signed temperature, depth.
+    for (const row of [...rows]) {
+      const weather = /^\d{1,2}\/\d{1,2}(?:\([月火水木金土日]\))?\s+[^\d+\-\s]+\s+([+\-]?\d{1,2}(?:\.\d+)?\s*°C)\s+(積雪(?:量|深)?\s*[:=]?\s*\d+(?:\.\d+)?\s*cm)$/i.exec(row);
+      if (weather) rows.push("気温 " + weather[1], weather[2]);
+    }
+    if (!rows.some((r) => heading.test(r) || /^24時間降雪/.test(r))) continue;
     const dates = [
       ...text.matchAll(
         /(?<![0-9/.-])(?:(\d{4})[年/.-])?(\d{1,2})[月/](\d{1,2})(?:日|(?!\d))/g,
@@ -106,7 +111,9 @@ export function parseHinataTimeline(
   }
   const cm = /^([+]?\d{1,4}(?:\.\d+)?)\s*cm$/i;
   const snow_depth_cm = amount(/^(?:総積雪量?|積雪(?:量|深)?)/, cm, 0, 3000);
-  const new_snow_cm = amount(/^新雪量?/, cm, 0, 1000);
+  const fresh = amount(/^新雪量?/, cm, 0, 1000);
+  const daily = amount(/^24時間降雪量?/, cm, 0, 1000);
+  const new_snow_cm = fresh ?? daily;
   const temperature_c = amount(
     /^気温/,
     /^([+-]?\d{1,2}(?:\.\d+)?)\s*(?:°C|度)$/i,
@@ -153,7 +160,7 @@ export function parseHinataTimeline(
     location_kind: "unspecified",
     location_name: "観測地点未発表",
     source_url: "https://x.com/hinata_ski/status/" + latest.post.id,
-    snowfall_period: null,
+    snowfall_period: fresh === null && daily !== null ? "24時間" : null,
     new_snow_cm,
     snow_depth_cm,
     temperature_c,
@@ -177,7 +184,7 @@ export async function fetchHinataTimeline(
     start_time: new Date(day + "T00:00:00+09:00").toISOString(),
     max_results: "5",
     exclude: "replies,retweets",
-    "post.fields": "author_id,created_at,text,withheld,referenced_tweets",
+    "tweet.fields": "author_id,created_at,text,withheld,referenced_tweets",
   }).toString();
   const response = await request(endpoint, {
     redirect: "error",

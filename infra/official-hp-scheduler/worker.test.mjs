@@ -230,3 +230,12 @@ test("Bankei moves one follow-up to a private same-day baseline without skipping
   }
   assert.deepEqual(slots, times.map(time => "2026-12-07/bankei/" + time));
 });
+
+test("Hinata is isolated to three daily X windows", () => {
+  const hits=[];
+  for(let i=0;i<1440;i++){
+    const at=Date.parse("2026-12-18T00:00:00+09:00")+i*60000;
+    for(const slot of dueSlots(at)) if(slot.facility==="hinata"&&slot.planned===at)hits.push(slot.key.slice(-5));
+  }
+  assert.deepEqual(hits,["07:05","08:05","09:05"]);
+});
