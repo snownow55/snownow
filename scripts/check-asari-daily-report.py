@@ -39,12 +39,22 @@ def report_boxes(page):
     # interpreting any individual line as a section boundary.
     width, height = page.size
     lines = rules(page.crop((0, 0, width, height * 2 // 5)))
+    # A horizontal scan streak can cross the page between real borders.
+    # Match eight *detected* rules at the expected pitch. Never invent a
+    # missing border or choose between two plausible grids.
     candidates = []
-    for i in range(len(lines) - 7):
-        grid = lines[i:i + 8]
-        gaps = [b - a for a, b in zip(grid, grid[1:])]
-        if all(0.020 * height < gap < 0.031 * height for gap in gaps):
+
+    def extend(grid):
+        if len(grid) == 8:
             candidates.append(grid)
+            return
+        for y in lines:
+            if len(candidates) > 1:
+                return
+            if not grid or 0.020 * height < y - grid[-1] < 0.031 * height:
+                extend(grid + [y])
+
+    extend([])
     if len(candidates) != 1:
         raise ValueError("Ambiguous weather table")
     grid = candidates[0]
