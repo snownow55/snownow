@@ -39,16 +39,27 @@ function ResortPageContent() {
   const searchParams = useSearchParams();
   const postDay = usePostDay();
   const safetyRevision=useContentSafetyRevision();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const scope=`${user?.id??"anonymous"}:${safetyRevision}`;
   const [revision,setRevision]=useState(0);
-  const [ownership,setOwnership]=useState<{userId:string;ids:number[]}|null>(null);
+  const [ownership,setOwnership]=useState<{userId:string;ids:number[];guests:number[]}|null>(null);
   useEffect(()=>{
-    if(!user) return;
+    if(authLoading) return;
     let active=true;
-    fetch("/api/posts/manage",{cache:"no-store"}).then(r=>r.ok?r.json():Promise.reject()).then(data=>{if(active && Array.isArray(data.ids)) setOwnership({userId:user.id,ids:data.ids});}).catch(()=>{if(active)setOwnership(null);});
+    const loadIds = async (guest: boolean): Promise<number[]> => {
+      const response = await fetch(guest ? "/api/guest/posts" : "/api/posts/manage", {
+        cache: "no-store",
+        headers: guest ? { "x-guest-status": window.location.origin, "x-guest-owner": "1" } : {},
+      });
+      const result = response.ok ? await response.json() : null;
+      return Array.isArray(result?.ids) ? result.ids : [];
+    };
+    Promise.all([user ? loadIds(false).catch(() => []) : [],
+      !user || user.is_anonymous ? loadIds(true).catch(() => []) : []]).then(([ids, guests]) => {
+      if (active) setOwnership({ userId: user?.id ?? "guest", ids: [...ids, ...guests], guests });
+    });
     return ()=>{active=false;};
-  },[user,revision]);
+  },[user,revision,authLoading]);
   const { name: segment } = useParams<{ name: string }>();
   let resortName = "";
   try { resortName = decodeURIComponent(segment); } catch { /* Invalid URL: no master match. */ }
@@ -224,8 +235,8 @@ function ResortPageContent() {
                   </div>
                 )}
                 {reaction && <PostLike reaction={reaction} onSaved={reactions.update} />}
-                <PostSafetyActions postId={post.id} isOwn={!!user && ownership?.userId===user.id && ownership.ids.includes(post.id)} />
-                {user && ownership?.userId===user.id && ownership.ids.includes(post.id) && <OwnerPostActions key={`${user.id}:${post.id}:${post.updatedAt}`} id={post.id} initial={{area:post.area,snow_type:post.snowType,snowfall:post.snowfall,roughness:post.roughness,crowd:post.crowd,comment:post.comment}} onChanged={()=>setRevision(v=>v+1)}/>}
+                <PostSafetyActions postId={post.id} isOwn={ownership?.userId===(user?.id ?? "guest") && ownership.ids.includes(post.id)} />
+                {ownership?.userId===(user?.id ?? "guest") && ownership.ids.includes(post.id) && <OwnerPostActions guest={ownership.guests.includes(post.id)} key={`${user?.id}:${post.id}:${post.updatedAt}`} id={post.id} initial={{area:post.area,snow_type:post.snowType,snowfall:post.snowfall,roughness:post.roughness,crowd:post.crowd,comment:post.comment}} onChanged={()=>setRevision(v=>v+1)}/>}
               </article>
             ); })}
           </div>

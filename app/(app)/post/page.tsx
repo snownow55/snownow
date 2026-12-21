@@ -12,7 +12,7 @@ import { canSubmitPost } from "@/lib/auth-policy";
 import { useResortMaster } from "@/lib/use-resort-master";
 import { postUrl, regionUrl } from "@/lib/resort-master";
 import { AuthCaptcha, captchaSiteKey } from "@/components/auth-captcha";
-import { supabase } from "@/lib/supabase";
+
 import { postErrorMessage } from "@/lib/post-error";
 function PostForm() {
   const { t, locale, regionName, resortName } = useLanguage();
@@ -25,8 +25,9 @@ function PostForm() {
   const [captchaAttempt, setCaptchaAttempt] = useState(0);
   const [postedAsGuest, setPostedAsGuest] = useState<string>();
   const guest = !user || user.is_anonymous;
-  const guestUnavailable = !user && !captchaSiteKey;
-  const canStartGuest = !user && !!captchaSiteKey && !!captchaToken && !!supabase;
+  const [guestEnabled, setGuestEnabled] = useState(false);
+  const guestUnavailable = guest && (!captchaSiteKey || !guestEnabled);
+  const canStartGuest = guest && !guestUnavailable && !!captchaToken;
   const searchParams = useSearchParams();
   const master = useResortMaster();
   const requestedResort = searchParams.get("resort");
@@ -58,14 +59,28 @@ function PostForm() {
   const [deadline, setDeadline] = useState(0);
   useEffect(() => {
     let active = true;
-    if (!canSubmitPost(user)) return () => { active = false; };
+    if (loading) return;
+    if (guest) {
+      if (!captchaSiteKey) return;
+      fetch("/api/guest/posts", { cache: "no-store", headers: { "x-guest-status": window.location.origin } })
+        .then(async (response) => {
+          const data = response.ok ? await response.json() : null;
+          const status = postingStatus(data);
+          if (!active) return;
+          setGuestEnabled(data?.enabled === true && !!status);
+          setRemaining(status?.retryAfterSeconds ?? 0);
+          setDeadline(localPostingDeadline(status?.retryAfterSeconds ?? 0));
+        }).catch(() => { if (active) setGuestEnabled(false); });
+      return () => { active = false; };
+    }
+    if (!canSubmitPost(user)) return;
     fetch("/api/posts", { cache: "no-store" }).then(async (response) => {
       const status = response.ok ? postingStatus(await response.json()) : null;
       if (!status) throw new Error("Status unavailable");
       if (active) { setDeadline(localPostingDeadline(status.retryAfterSeconds)); setRemaining(status.retryAfterSeconds); setCheckedUser(user?.id ?? null); setLimitError(""); }
     }).catch(() => { if (active) { setCheckedUser(null); setLimitError("投稿可能時刻を確認できませんでした。再確認してください。"); } });
     return () => { active = false; };
-  }, [user, limitRefresh]);
+  }, [user, limitRefresh, guest, loading]);
   useEffect(() => {
     const timer = setInterval(() => setRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000))), 1000);
     return () => clearInterval(timer);
@@ -76,19 +91,11 @@ function PostForm() {
     setSubmitting(true);
     setSubmitError("");
     try {
-      if (!user && supabase) {
-        const { data, error } = await supabase.auth.signInAnonymously({ options: { captchaToken } });
-        if (error || !data.user?.is_anonymous) {
-          setSubmitError(error?.status === 429
-            ? "匿名投稿の利用上限に達しました。時間を置いてお試しください。"
-            : "匿名投稿を開始できませんでした。もう一度お試しください。");
-          return;
-        }
-      }
-      const response = await fetch("/api/posts", {
+      const response = await fetch(guest ? "/api/guest/posts" : "/api/posts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(guest ? { captchaToken } : {}),
           resort,
           area,
           snow_type: snowType,
@@ -104,7 +111,12 @@ function PostForm() {
           const status = postingStatus(payload);
           if (status) { setDeadline(localPostingDeadline(status.retryAfterSeconds)); setRemaining(status.retryAfterSeconds); }
         }
-        setSubmitError(postErrorMessage(response.status, payload));
+        if (guest && response.status === 503) setGuestEnabled(false);
+        setSubmitError(guest && response.status === 429 && !postingStatus(payload)
+          ? "匿名投稿の利用上限に達しました。時間を置いてお試しください。"
+          : guest && response.status === 403
+            ? "匿名投稿を開始できませんでした。もう一度お試しください。"
+            : postErrorMessage(response.status, payload));
         return;
       }
       if (guest) setPostedAsGuest(resort);
@@ -112,7 +124,7 @@ function PostForm() {
     } catch {
       setSubmitError("通信に失敗しました。もう一度お試しください。");
     } finally {
-      if (!user) { setCaptchaToken(""); setCaptchaAttempt((value) => value + 1); }
+      if (guest) { setCaptchaToken(""); setCaptchaAttempt((value) => value + 1); }
       setSubmitting(false);
     }
   }
@@ -123,7 +135,7 @@ function PostForm() {
         {t("ログイン状態を確認しています…")}
       </p>
     );
-  if (user && !canSubmitPost(user))
+  if (!guest && !canSubmitPost(user))
     return (
       <PageShell className="px-5 py-8">
         <div className="mx-auto max-w-md">
@@ -323,7 +335,7 @@ function PostForm() {
             </p>
           )}
           {guest && !guestUnavailable && <p className="text-sm">{t("「匿名ユーザー」として投稿されます。")}</p>}
-          {!user && captchaSiteKey && <AuthCaptcha key={captchaAttempt} onToken={setCaptchaToken} />}
+          {guest && !guestUnavailable && remaining === 0 && <AuthCaptcha key={captchaAttempt} onToken={setCaptchaToken} />}
           {guestUnavailable ? (
             <div className="mt-4 space-y-3">
               <p role="status" className="text-sm">{t("現在、匿名投稿を利用できません。")}</p>

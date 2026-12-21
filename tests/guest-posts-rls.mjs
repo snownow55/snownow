@@ -53,6 +53,51 @@ try {
   await assert.rejects(db.exec(`INSERT INTO user_favorite_resorts(resort_id) VALUES (${resort.id})`), { code: "42501" });
   await assert.rejects(db.exec("INSERT INTO user_region_preferences(region_codes) VALUES ('{}')"), { code: "42501" });
 
+  // Upgrade with a historic guest post. The old JWT must no longer create posts.
+  await db.exec("RESET ROLE");
+  await db.exec(readFileSync("supabase/migrations/20261221000100_isolated_guest_posts.sql", "utf8"));
+  const auditGuest = await db.query(readFileSync("supabase/audit/isolated-guest-posts-readonly.sql", "utf8"));
+  assert.ok(Object.values(auditGuest.rows[0]).every(value => value === true));
+  const operation = async (op, hash = "a".repeat(64), id = null, payload = sample) =>
+    (await db.query("SELECT public.guest_post_operation($1,$2,$3,$4,$5) AS result",
+      [op, hash, "c".repeat(64), id, JSON.stringify(payload)])).rows[0].result;
+  for (const [name, actor] of [["anon", ""], ["authenticated", guest], ["authenticated", member]]) {
+    await role(name,actor);
+    await assert.rejects(operation("create"), {code:"42501"});
+  }
+  await role("authenticated", guest);
+  await assert.rejects(post(), {code:"42501"});
+  assert.equal((await db.query("SELECT cardinality(my_post_ids()) AS n")).rows[0].n,1);
+  await role("service_role");
+  assert.equal((await operation("create")).disabled,true);
+  await db.exec("RESET ROLE; UPDATE snownow_private.guest_control SET enabled=true");
+  await role("service_role");
+  for(let i=0;i<30;i++) assert.equal((await operation("attempt")).allowed,true);
+  assert.equal((await operation("attempt")).limited,true);
+  await assert.rejects(operation("create",undefined,null,{...sample,comment:"死ね"}),{code:"22023"});
+  await assert.rejects(operation("create",undefined,null,{...sample,resort:"missing"}),{code:"22023"});
+  assert.equal((await operation("create")).ok,true);
+  const status = await operation("status");
+  assert.equal(status.ids.length,1);
+  const [id] = status.ids;
+  assert.equal((await operation("create")).allowed,false);
+  assert.equal(await operation("edit","d".repeat(64),id),false);
+  assert.equal(await operation("delete","d".repeat(64),id),false);
+  assert.equal(await operation("edit",undefined,id,{...sample,comment:"edited"}),true);
+  await role("anon");
+  assert.equal((await db.query("SELECT comment FROM public.snow_posts WHERE id=$1",[id])).rows[0].comment,"edited");
+  assert.equal((await db.query("SELECT * FROM public.snow_post_follow_details(ARRAY[$1]::bigint[])",[id])).rows[0].is_guest,true);
+  await role("authenticated",reader);
+  await db.query("SELECT * FROM public.set_snow_post_like($1,true)",[id]);
+  await db.query("SELECT public.report_snow_post($1,'spam')",[id]);
+  await db.query("SELECT public.block_snow_post_author($1)",[id]);
+  assert.equal((await db.query("SELECT id FROM public.snow_posts WHERE id=$1",[id])).rows.length,0);
+  await db.exec("RESET ROLE; UPDATE snownow_private.guest_control SET enabled=false");
+  await role("service_role");
+  assert.equal(await operation("delete",undefined,id),true);
+  assert.equal((await operation("status")).allowed,false);
+  assert.equal((await operation("create")).disabled,true);
+  console.log("PASS: isolation, flag, abuse, ownership, cooldown after deletion, visibility, like, report, block.");
   await role("authenticated", member);
   assert.equal((await post()).allowed, true);
   const profile = (await db.query("INSERT INTO user_profiles(nickname,is_public) VALUES ('Skier',true) RETURNING public_id")).rows[0];

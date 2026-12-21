@@ -2,7 +2,6 @@
 import { useLanguage } from "@/components/language-provider";
 import Link from "next/link";
 import { useState } from "react";
-import { AuthCaptcha, captchaSiteKey } from "@/components/auth-captcha";
 import { useAuth } from "@/components/auth-provider";
 import { PageShell } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
@@ -10,8 +9,6 @@ import { CONTACT_EMAIL, DELETE_CONFIRMATION } from "@/lib/account-deletion";
 
 function DeleteForm() {
   const { t } = useLanguage();
-  const [captchaToken, setCaptchaToken] = useState("");
-  const [captchaAttempt, setCaptchaAttempt] = useState(0);
   const [password, setPassword] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -19,13 +16,13 @@ function DeleteForm() {
   const [error, setError] = useState("");
   return <form className="ui-card mt-5 p-4" onSubmit={async event => {
     event.preventDefault();
-    if (busy || unconfirmed || !confirmed || !password || (captchaSiteKey && !captchaToken)) return;
+    if (busy || unconfirmed || !confirmed || !password) return;
     if (!window.confirm(t("認証アカウントと、過去分を含むすべての投稿・地域設定・投稿制限履歴を削除します。取り消せません。削除しますか？"))) return;
     setBusy(true); setError("");
     try {
       const response = await fetch("/api/account/delete", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password, confirmation: DELETE_CONFIRMATION, captchaToken: captchaToken || undefined }),
+        body: JSON.stringify({ password, confirmation: DELETE_CONFIRMATION }),
       });
       const data = await response.json().catch(() => null);
       if (response.ok && data?.ok === true) {
@@ -43,7 +40,7 @@ function DeleteForm() {
     } catch {
       setUnconfirmed(true);
       setError("通信が途切れたため削除結果を確認できません。再実行せず、下記窓口へお問い合わせください。");
-    } finally { setPassword(""); setBusy(false); setCaptchaToken(""); setCaptchaAttempt((value) => value + 1); }
+    } finally { setPassword(""); setBusy(false); }
   }}>
     <fieldset disabled={busy || unconfirmed}>
       <label className="block text-sm">{t("現在のパスワード")}
@@ -54,8 +51,7 @@ function DeleteForm() {
         <input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
         {t("アカウントと関連データが削除され、取り消せないことを確認しました。")}
       </label>
-      {captchaSiteKey && <AuthCaptcha key={captchaAttempt} onToken={setCaptchaToken} />}
-      <button className="ui-primary w-full" type="submit" disabled={!password || !confirmed || (!!captchaSiteKey && !captchaToken)}>
+      <button className="ui-primary w-full" type="submit" disabled={!password || !confirmed}>
         {busy ? t("本人確認・削除処理中…") : t("再認証してアカウントを削除")}
       </button>
     </fieldset>

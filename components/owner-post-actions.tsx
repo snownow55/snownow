@@ -3,7 +3,7 @@ import { useLanguage } from "@/components/language-provider";
 import { useState } from "react";
 import { choices } from "@/lib/app-post-validation";
 import type { PostEdit } from "@/lib/post-edit";
-export function OwnerPostActions({id,initial,onChanged}:{id:number;initial:PostEdit;onChanged:()=>void}) {
+export function OwnerPostActions({id,initial,onChanged,guest=false}:{guest?:boolean;id:number;initial:PostEdit;onChanged:()=>void}) {
   const { t } = useLanguage();
  const [editing,setEditing]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [fields,setFields]=useState(initial);
@@ -11,7 +11,7 @@ export function OwnerPostActions({id,initial,onChanged}:{id:number;initial:PostE
   if(busy || (remove && !window.confirm(t("この投稿を削除しますか？削除は取り消せません。")))) return;
   setBusy(true);setError("");
   try {
-   const response=await fetch('/api/posts/manage',{method:remove?'DELETE':'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,...(remove?{}:{fields})})});
+   const response=await fetch(guest ? '/api/guest/posts' : '/api/posts/manage',{method:remove?'DELETE':'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,...(remove?{}:{fields})})});
    if(!response.ok) throw new Error();
    setEditing(false);onChanged();
   } catch {setError("操作に失敗しました。投稿の状態を確認してから再度お試しください。");}

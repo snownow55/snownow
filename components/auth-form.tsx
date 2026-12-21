@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { safeNext } from "@/lib/auth-policy";
-import { AuthCaptcha, captchaSiteKey } from "@/components/auth-captcha";
 import { useAuth } from "./auth-provider";
 type Mode = "login" | "signup" | "forgot" | "reset";
 const MIN_PASSWORD_LENGTH = 8;
@@ -28,13 +27,10 @@ export function AuthForm({ mode }: { mode: Mode }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [captchaToken, setCaptchaToken] = useState("");
-  const [captchaAttempt, setCaptchaAttempt] = useState(0);
-  const needsCaptcha = !!captchaSiteKey && mode !== "reset";
   const next = safeNext(params.get("next"));
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!supabase || busy || (needsCaptcha && !captchaToken)) return;
+    if (!supabase || busy) return;
     if(mode==="signup"&&!agreed){setError("利用規約とプライバシーポリシーをご確認ください。");return;}
     setError("");
     setMessage("");
@@ -58,7 +54,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { emailRedirectTo: callback.href, captchaToken: captchaToken || undefined },
+          options: { emailRedirectTo: callback.href },
         });
         if (error) throw error;
         if (data.session) {
@@ -75,7 +71,6 @@ export function AuthForm({ mode }: { mode: Mode }) {
         const { error } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
-          options: { captchaToken: captchaToken || undefined },
         });
         if (error) throw error;
         router.replace(next);
@@ -84,7 +79,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
         callback.searchParams.set("type", "recovery");
         const { error } = await supabase.auth.resetPasswordForEmail(
           email.trim(),
-          { redirectTo: callback.href, captchaToken: captchaToken || undefined },
+          { redirectTo: callback.href },
         );
         if (error) throw error;
         setMessage(
@@ -118,7 +113,6 @@ export function AuthForm({ mode }: { mode: Mode }) {
       );
     } finally {
       setBusy(false);
-      if (needsCaptcha) { setCaptchaToken(""); setCaptchaAttempt((value) => value + 1); }
     }
   }
   async function resend() {
@@ -126,7 +120,6 @@ export function AuthForm({ mode }: { mode: Mode }) {
       setError("メールアドレスを入力してください。");
       return;
     }
-    if (needsCaptcha && !captchaToken) return;
     setBusy(true);
     setError("");
     setMessage("");
@@ -137,7 +130,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
       const { error } = await supabase.auth.resend({
         type: "signup",
         email: email.trim(),
-        options: { emailRedirectTo: callback.href, captchaToken: captchaToken || undefined },
+        options: { emailRedirectTo: callback.href },
       });
       if (error)
         setError(
@@ -148,7 +141,6 @@ export function AuthForm({ mode }: { mode: Mode }) {
       setError("通信に失敗しました。もう一度お試しください。");
     } finally {
       setBusy(false);
-      if (needsCaptcha) { setCaptchaToken(""); setCaptchaAttempt((value) => value + 1); }
     }
   }
   const resetUnavailable =
@@ -248,9 +240,8 @@ export function AuthForm({ mode }: { mode: Mode }) {
             </p>
           )}
           {mode==="signup"&&<label className="flex gap-2 text-sm"><input type="checkbox" required checked={agreed} onChange={e=>setAgreed(e.target.checked)}/><span>{locale !== "ja" && t("規約同意の前置き")}<Link href="/terms" className="underline">{t("利用規約")}</Link>{t("に同意し、")}<Link href="/privacy" className="underline">{t("プライバシーポリシー")}</Link>{t("を確認しました。不適切な投稿・嫌がらせは禁止されています。")}</span></label>}
-          {needsCaptcha && <AuthCaptcha key={captchaAttempt} onToken={setCaptchaToken} />}
           <button
-            disabled={!supabase || busy || resetUnavailable || (needsCaptcha && !captchaToken)}
+            disabled={!supabase || busy || resetUnavailable}
             className="ui-primary min-h-12 w-full"
           >
             {busy
@@ -264,7 +255,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
           {mode === "signup" && (
             <button
               type="button"
-              disabled={!supabase || busy || (needsCaptcha && !captchaToken)}
+              disabled={!supabase || busy}
               onClick={resend}
               className="ui-secondary min-h-12 w-full"
             >

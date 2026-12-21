@@ -203,10 +203,20 @@ http
       );
     }
     if (url.pathname === "/auth/v1/logout") return logoutFails ? respond({ msg: "Fixture logout failed" }, 500) : respond({});
+    if (url.pathname === "/rest/v1/rpc/guest_post_operation") {
+      if (req.headers.apikey !== "fixture-only" || !/^[a-f0-9]{64}$/.test(body.token_hash_in)) return respond({},403);
+      const seconds = Math.max(0, Math.ceil((lastSuccess + 3600000 - Date.now()) / 1000));
+      if (body.op !== "create" || seconds > 0) return respond({ enabled:true, ids:[...guestPosts], allowed:!seconds,
+        serverTime:new Date().toISOString(),nextAllowedAt:lastSuccess ? new Date(lastSuccess+3600000).toISOString():null,retryAfterSeconds:seconds });
+      lastSuccess=Date.now();
+      guestPosts.add(posts.length+1);
+      posts.push({...body.payload,id:posts.length+1,created_at:new Date(lastSuccess).toISOString()});
+      return respond({ok:true});
+    }
     if (url.pathname === "/rest/v1/rpc/posting_status" || url.pathname === "/rest/v1/rpc/submit_snow_post") {
       const jwt = req.headers.authorization?.split(" ")[1];
       const kind = jwt?.split(".").length === 3 ? JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString()).kind : null;
-      if (kind !== "verified" && kind !== "anonymous") return respond({ code: "42501", message: "Fixture RPC auth rejection" }, 403);
+      if (kind !== "verified") return respond({ code: "42501", message: "Fixture RPC auth rejection" }, 403);
       const next = lastSuccess + 3600000;
       const seconds = Math.max(0, Math.ceil((next - Date.now()) / 1000));
       const result = { allowed: seconds === 0, serverTime: new Date().toISOString(), nextAllowedAt: lastSuccess ? new Date(next).toISOString() : null, retryAfterSeconds: seconds };
