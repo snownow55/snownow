@@ -1,5 +1,7 @@
 # 未登録投稿と公開プロフィールの開発Preview
 
+> 旧方式の記録です。匿名投稿分離後は以下の有効化手順を実行せず、[新しい開発手順](guest-post-isolation.md) を参照してください。
+
 対象は `feat/my-page-and-likes` のVercel Previewと、開発Supabase `snownow-dev`（`viidjrhaoxcvunbfdbni`）。
 
 ## 適用順

@@ -5,7 +5,11 @@ test.beforeEach(async ({ page, request }) => {
   await request.post(fixture + "/__control", { data: { reset: true } });
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (!["localhost", "127.0.0.1"].includes(url.hostname) || !["GET", "HEAD"].includes(route.request().method())) throw new Error("Unexpected external access or write");
+    const method = route.request().method();
+    const readRpc = method === "POST" && url.origin === fixture &&
+      /^\/rest\/v1\/rpc\/snow_post_(reactions|follow_details|author_details|authors)$/.test(url.pathname);
+    if (!["localhost", "127.0.0.1"].includes(url.hostname) || (!["GET", "HEAD"].includes(method) && !readRpc))
+      throw new Error("Unexpected external access or write " + method + " " + url.pathname);
     await route.continue();
   });
 });
@@ -15,23 +19,22 @@ test.afterEach(async ({ request }) => {
 
 async function verifyConditions(group: Locator) {
   await expect(group).toBeVisible();
-  await expect(group.locator("dt")).toHaveText(["新雪量", "雪質", "積雪量", "気温"]);
-  await expect(group.locator("dd")).toHaveText(Array(4).fill("未取得"));
-  const date = group.getByLabel("公式情報の発表日時", { exact: true });
-  await expect(date).toHaveText("発表日時：未取得");
+  // An unpublished quality has no row. The other three measurements use dashes.
+  await expect(group.locator("dt")).toHaveText(["新雪量", "積雪量", "気温"]);
+  await expect(group.locator("dd")).toHaveText(["—", "—", "—"]);
+  await expect(group.locator("time")).toHaveCount(0);
+  await expect(group.getByLabel("公式情報の発表日時", { exact: true })).toHaveCount(0);
   expect(await group.evaluate((element) => {
     const boxes = [...element.querySelectorAll("dl > div")].map((cell) => cell.getBoundingClientRect());
-    const date = element.querySelector("p")!;
-    return boxes.length === 4 && boxes[0].top === boxes[1].top && boxes[2].top === boxes[3].top
-      && boxes[0].left === boxes[2].left && boxes[1].left === boxes[3].left && boxes[0].right <= boxes[1].left
-      && boxes[0].bottom <= boxes[2].top && boxes[2].bottom <= date.getBoundingClientRect().top
-      && parseFloat(getComputedStyle(date).fontSize) < parseFloat(getComputedStyle(element.querySelector("dd")!).fontSize);
+    return boxes.length === 3 && boxes[0].top === boxes[1].top &&
+      boxes[0].left === boxes[2].left && boxes[0].right <= boxes[1].left &&
+      boxes[0].bottom <= boxes[2].top;
   })).toBe(true);
   await expect(group).not.toContainText(/cm|℃|パウダー|圧雪/);
 }
 
 for (const width of [320, 390, 1280]) {
-  test(`official cards and details share the unknown-only two by two layout at ${width}px`, async ({ page }) => {
+  test(`official cards and details share the missing-data two-column layout at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     for (const demo of [false, true]) {
       await page.goto(demo ? "/demo" : "/");

@@ -20,4 +20,3 @@ export async function readPostBody(request: Request): Promise<string | null> {
     reader.releaseLock();
   }
 }
-
