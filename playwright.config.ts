@@ -27,6 +27,7 @@ export default defineConfig({
         ...(process.env.NEXT_PUBLIC_HCAPTCHA_SITE_KEY === "guest-fixture-site" ? {
           NODE_OPTIONS: "--require=./tests/guest-browser-fixture.cjs",
           GUEST_HCAPTCHA_SECRET: "fixture-only",
+          NATIVE_APP_API_ENABLED: "true",
           GUEST_SUPABASE_SERVICE_KEY: "fixture-only",
         } : {}),
         NEXT_PUBLIC_SITE_URL: "http://127.0.0.1:3100",
