@@ -24,6 +24,8 @@ def check(path, expected):
             raise ValueError("Incorrect localization metadata")
         if root + "_CodeSignature/CodeResources" not in names:
             raise ValueError("Missing signature resources")
+        if b"GuestPreviewPlugin" in package.read(root + info["CFBundleExecutable"]):
+            raise ValueError("Preview transport found in distribution binary")
         bundle = b"\n".join(package.read(f) for f in names
                             if f.startswith(root + "public/") and f.endswith(".js"))
         for key in ("https://rtgqyctqjfoercdymssd.supabase.co", "https://snowviking.jp",

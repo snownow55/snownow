@@ -68,7 +68,7 @@ workflows:
         VITE_AUTH_E2E_DEV: "true"
         VITE_SUPABASE_PROJECT_REF: viidjrhaoxcvunbfdbni
         VITE_SUPABASE_URL: https://viidjrhaoxcvunbfdbni.supabase.co
-        VITE_API_BASE_URL: https://snownow-git-feat-my-page-and-likes-snownow2.vercel.app
+        VITE_API_BASE_URL: https://snownow-git-feat-guest-post-isolation-snownow2.vercel.app
       node: 22
       xcode: latest
       ios_signing:
@@ -112,7 +112,7 @@ workflows:
           options="$HOME/export_options.plist"
           /usr/libexec/PlistBuddy -c 'Add :testFlightInternalTestingOnly bool true' "$options"
           test "$(/usr/libexec/PlistBuddy -c 'Print :testFlightInternalTestingOnly' "$options")" = true
-          xcodebuild archive -project mobile/ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath build/ios/SnowDev.xcarchive
+          xcodebuild archive -project mobile/ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath build/ios/SnowDev.xcarchive SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) SV_DEV_PREVIEW'
           xcodebuild -exportArchive -archivePath build/ios/SnowDev.xcarchive -exportOptionsPlist "$options" -exportPath build/ios/ipa
       - name: Verify signed IPA targets development Auth
         script: |

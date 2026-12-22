@@ -1,7 +1,9 @@
-import { Capacitor, CapacitorHttp } from "@capacitor/core";
+import { Capacitor, CapacitorHttp, registerPlugin } from "@capacitor/core";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 
 // Keep the guest capability independent of Supabase sessions and WebView cookies.
+type PreviewPlugin = { request(options: { key: string; method: string; body?: string }): Promise<{ data: unknown; status: number }> };
+let previewPlugin: PreviewPlugin | undefined;
 let pending: Promise<string> | undefined;
 async function loadKey(name: string) {
   const { value: keys } = await SecureStoragePlugin.keys();
@@ -24,6 +26,15 @@ export async function guestRequest(origin: string, init?: RequestInit) {
   pending ??= loadKey("snow-guest-" + import.meta.env.VITE_SUPABASE_PROJECT_REF).finally(() => { pending = undefined; });
   const key = await pending;
   init?.signal?.throwIfAborted();
+  if (import.meta.env.VITE_AUTH_E2E_DEV === "true") {
+    if (import.meta.env.VITE_SUPABASE_PROJECT_REF !== "viidjrhaoxcvunbfdbni" ||
+        origin !== "https://snownow-git-feat-guest-post-isolation-snownow2.vercel.app") {
+      throw new Error("Unexpected development guest origin");
+    }
+    const preview = previewPlugin ??= registerPlugin<PreviewPlugin>("GuestPreview");
+    const result = await preview.request({ key, method, body: typeof init?.body === "string" ? init.body : undefined });
+    return Response.json(result.data, { status: result.status });
+  }
   const result = await CapacitorHttp.request({
     url: origin + "/api/guest/posts", method,
     headers: {

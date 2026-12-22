@@ -10,7 +10,7 @@ if (directDevelopmentPosts && (!development ||
   throw new Error("Development posting requires snownow-dev");
 }
 const expectedOrigin = development
-  ? "https://snownow-git-feat-my-page-and-likes-snownow2.vercel.app"
+  ? "https://snownow-git-feat-guest-post-isolation-snownow2.vercel.app"
   : "https://snowviking.jp";
 const base = new URL(import.meta.env.VITE_API_BASE_URL || expectedOrigin);
 const localDevelopment = development && import.meta.env.DEV && base.protocol === "http:"
