@@ -50,7 +50,12 @@ async function handle(request: NextRequest) {
   const token_hash_in = createHash("sha256").update(token).digest("hex");
   async function rpc(op: string, args: Record<string, unknown> = {}) {
     const { data, error } = await db.rpc("guest_post_operation", { op, token_hash_in, ...args });
-    if (error) throw new Error(error.code);
+    if (error) {
+      if (process.env.VERCEL_ENV === "preview") console.warn("guest.rpc", {
+        op, code: /^[A-Z0-9]{5}$|^PGRST[0-9]{3}$/.test(error.code) ? error.code : "unknown",
+      });
+      throw new Error(error.code);
+    }
     return data;
   }
 
@@ -92,9 +97,16 @@ async function handle(request: NextRequest) {
   if (window?.limited) return reply({ limited: true }, 429);
   if (window?.enabled !== true) return unavailable();
   if (window.allowed !== true) return reply(window, 429);
-  if (!await verifyGuestCaptcha(captchaToken, sitekey, secret, new URL(origin).hostname))
+  const preview = process.env.VERCEL_ENV === "preview";
+  const verified = await verifyGuestCaptcha(captchaToken, sitekey, secret, new URL(origin).hostname,
+    fetch, (reason, status, codes) => {
+      if (preview) console.warn("guest.siteverify", { reason, status, codes });
+    });
+  if (!verified)
     return reply({ error: "Captcha failed" }, 403);
+  if (preview) console.info("guest.siteverify passed");
   const result = await rpc("create", { payload });
+  if (preview) console.info("guest.create", { saved: result?.ok === true });
   if (result?.allowed === false) return reply(result, 429);
   return result?.ok === true ? reply({ ok: true }, 201) : unavailable();
 }

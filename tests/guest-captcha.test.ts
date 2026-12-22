@@ -16,3 +16,23 @@ test("guest-only verification binds sitekey, token and exact host, fails closed"
   assert.equal(await check(async () => Response.json(ok, { status: 503 })), false);
   assert.equal(await check(async () => { throw new Error("timeout"); }), false);
 });
+
+test("diagnostics distinguish siteverify failures without disclosing raw values", async () => {
+  const events: unknown[] = [];
+  const check = (send: typeof fetch) => verifyGuestCaptcha("private-token", "site", " secret\n",
+    "example.test", send, (...args) => events.push(args));
+  assert.equal(await check(async (_, init) => {
+    assert.equal((init?.body as URLSearchParams).get("secret"), "secret");
+    return Response.json({ success: false, "error-codes": ["sitekey-secret-mismatch", "private-token"] });
+  }), false);
+  await check(async () => Response.json({ success: false, "error-codes": ["invalid-input-secret"] }, { status: 400 }));
+  await check(async () => Response.json({ success: true, hostname: "not-provided" }));
+  await check(async () => Response.json({ success: true, hostname: "other.example" }));
+  await check(async () => new Response("private-token", { status: 502 }));
+  await check(async () => { throw new Error("private-token"); });
+  assert.deepEqual(events, [
+    ["rejected", 200, ["sitekey-secret-mismatch"]], ["http", 400, ["invalid-input-secret"]],
+    ["hostname-unavailable", 200, []], ["hostname-mismatch", 200, []],
+    ["invalid-response", 502, []], ["network", 0, []],
+  ]);
+});
