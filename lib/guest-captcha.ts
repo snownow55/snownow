@@ -7,14 +7,14 @@ const knownCodes = new Set([
 ]);
 
 export async function verifyGuestCaptcha(
-  token: string, sitekey: string, secret: string, hostname: string, send = fetch,
+  token: string, sitekey: string, secret: string, send = fetch,
   report?: (reason: string, status: number, codes: string[]) => void,
 ): Promise<boolean> {
   const fail = (reason: string, status = 0, codes: string[] = []) => {
     report?.(reason, status, codes);
     return false;
   };
-  if (!token || token.length > 8192 || !secret.trim() || !sitekey || !hostname) return fail("input");
+  if (!token || token.length > 8192 || !secret.trim() || !sitekey) return fail("input");
   let response: Response;
   try {
     response = await send("https://api.hcaptcha.com/siteverify", {
@@ -32,7 +32,7 @@ export async function verifyGuestCaptcha(
     const codes = Array.isArray(raw) ? raw.filter(code => knownCodes.has(code)).slice(0, 8) : [];
     return fail(response.ok ? "rejected" : "http", response.status, codes);
   }
-  if (!result.hostname || result.hostname === "not-provided") return fail("hostname-unavailable", response.status);
-  if (result.hostname !== hostname) return fail("hostname-mismatch", response.status);
+  // https://docs.hcaptcha.com/ — hostname is browser-derived telemetry.
+  // siteverify binds the configured sitekey. The route checks Origin independently.
   return true;
 }

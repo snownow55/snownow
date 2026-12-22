@@ -98,7 +98,7 @@ async function handle(request: NextRequest) {
   if (window?.enabled !== true) return unavailable();
   if (window.allowed !== true) return reply(window, 429);
   const preview = process.env.VERCEL_ENV === "preview";
-  const verified = await verifyGuestCaptcha(captchaToken, sitekey, secret, new URL(origin).hostname,
+  const verified = await verifyGuestCaptcha(captchaToken, sitekey, secret,
     fetch, (reason, status, codes) => {
       if (preview) console.warn("guest.siteverify", { reason, status, codes });
     });

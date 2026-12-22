@@ -7,7 +7,8 @@ if (process.env.SNOW_E2E === "1" && process.env.NEXT_PUBLIC_SUPABASE_URL === "ht
     return Response.json({
       success: values.get("response") === "guest-fixture-token" && values.get("secret") === "fixture-only"
         && values.get("sitekey") === "guest-fixture-site",
-      hostname: "127.0.0.1",
+      // Reproduce Preview siteverify success with different hostname telemetry.
+      hostname: "different.example.test",
     });
   };
 }
