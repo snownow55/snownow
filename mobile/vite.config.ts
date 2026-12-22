@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => {
   } }, react()],
   publicDir: false,
   resolve: { dedupe: ["react", "react-dom", "@supabase/supabase-js"], alias: [
+    { find: "@/lib/i18n/request-locale", replacement: resolve(here, "src/request-locale.ts") },
     { find: "@/components/auth-captcha", replacement: resolve(here, "src/auth-captcha.tsx") },
     { find: "@/lib/supabase", replacement: resolve(here, "src/supabase.ts") },
     { find: "next/link", replacement: resolve(here, "src/next/link.tsx") },

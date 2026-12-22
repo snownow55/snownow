@@ -1,30 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useLanguage } from "@/components/language-provider";
 import { useNativeText } from "./native-text";
 import { requestCaptchaToken } from "./captcha";
-import { supabase } from "./supabase";
 
 export const captchaSiteKey = import.meta.env.VITE_HCAPTCHA_SITE_KEY;
-
-export function useGuestCaptchaAvailable() {
-  const [enabled, setEnabled] = useState(false);
-  useEffect(() => {
-    if (!captchaSiteKey || !supabase) return;
-    const controller = new AbortController();
-    const api = import.meta.env.VITE_SUPABASE_URL;
-    const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-    fetch(api + "/auth/v1/settings", { headers: { apikey: key }, signal: controller.signal, cache: "no-store" })
-      .then(async response => {
-        if (response.ok) {
-          const settings = await response.json();
-          if (!controller.signal.aborted) setEnabled(settings.external?.anonymous_users === true);
-        }
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
-  return enabled;
-}
 
 export function AuthCaptcha({ onToken }: { onToken: (token: string) => void }) {
   const { locale } = useLanguage();

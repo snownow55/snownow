@@ -17,6 +17,7 @@ export default function PrivacyPage() {
       <ul className="list-disc space-y-2 pl-5">
         <li><Message text="会員のアカウント情報：メールアドレス、ユーザーID、メール確認状態、認証に必要な情報。パスワードはSupabaseの認証基盤で管理し、本サービスの投稿データには保存しません。" /></li>
         <li><Message text="Web版では匿名投稿者をランダムなCookieで識別し、そのハッシュ値に紐付くIDで投稿の編集・削除と投稿間隔を管理します。不正利用防止のため、IPアドレスを鍵付きハッシュに変換して試行回数を制限します。" /></li>
+      <li><Message text="iOS版1.0.3では匿名投稿時のみhCaptchaを使います。端末のキーチェーンにランダムな識別用の鍵を保存し、サーバー側ではそのハッシュ値で投稿の編集・削除と投稿間隔を管理します。" /></li>
         <li><Message text="投稿情報：投稿先スキー場、雪質・混雑などのコンディション、コメント、投稿日時・編集日時、投稿者との紐付けに必要なユーザーID。" /></li>
         <li><Message text="設定・制限情報：登録エリア、投稿制限の判定に用いる最終投稿時刻など。" /></li>
         <li><Message text="通信・端末情報：IPアドレス、ブラウザー・端末情報、アクセス日時、リクエストや障害に関するログ。配信・認証等の外部サービスでも処理される場合があります。" /></li>
@@ -38,7 +39,7 @@ export default function PrivacyPage() {
     <LegalSection title="通報・ブロックと安全管理"><p><Message text="通報した利用者・対象投稿・理由・対応状態、ブロックする利用者同士の対応関係を安全管理と表示制御のため保存します。通報一覧や相手のアカウントIDは一般利用者に公開しません。通報は対象投稿または通報者のアカウント削除時に削除し、ブロック情報は解除または関連アカウントの削除時に削除します。iOSアプリの認証セッションは端末のKeychainを利用して保持します。" /></p></LegalSection>
     <LegalSection title="5. 外部サービスへの委託">
       <p><Message text="Supabase（認証・DB）、Vercel（アプリの配信・実行・アクセス解析）、認証メールの配送に設定されたサービス（Resend等）を利用します。機能の提供に必要な情報を各事業者で処理します。お問い合わせメールはGmailで受信・管理します。委託先の設備等により、日本国外で処理・保存される場合があります。" /></p>
-      <p className="mt-3"><Message text="Web版では匿名投稿時のみブラウザーがhCaptchaと通信し、匿名投稿専用APIが認証用トークンを検証します。トークンは投稿に保存しません。アプリ版では会員認証時にもhCaptchaを利用する場合があります。" /></p>
+      <p className="mt-3"><Message text="Web版では匿名投稿時のみブラウザーがhCaptchaと通信し、匿名投稿専用APIが認証用トークンを検証します。トークンは投稿に保存しません。旧アプリ版では会員認証時にもhCaptchaを利用する場合があります。" /></p>
       <p className="mt-3"><Message text="各事業者の取扱いは、" /><a href="https://supabase.com/privacy" className="underline text-brand">Supabase</a>、<a href="https://www.hcaptcha.com/privacy" className="underline text-brand">hCaptcha</a>、<a href="https://vercel.com/legal/privacy-policy" className="underline text-brand">Vercel</a>、<a href="https://resend.com/legal/privacy-policy" className="underline text-brand">Resend</a>、<a href="https://policies.google.com/privacy?hl=ja" className="underline text-brand">Google</a><Message text="のポリシーもご確認ください。" /></p>
     </LegalSection>
     <LegalSection title="6. 第三者提供と安全管理">

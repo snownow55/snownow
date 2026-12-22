@@ -1,3 +1,4 @@
+import { guestRequest } from "./guest-api";
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { supabase } from "./supabase";
 import { developmentPosts } from "./development-posts";
@@ -19,6 +20,7 @@ if (base.username || base.password || base.pathname !== "/" || base.search || ba
 export function initializeApi() {
   const original = window.fetch.bind(window);
   window.fetch = async (input, init) => {
+    if (input === "/api/guest/posts") return guestRequest(base.origin, init);
     // Public read only. Never forward auth headers or a body to this endpoint.
     if (input === "/api/operations/kurodake" && (init?.method ?? "GET") === "GET") {
       if (!Capacitor.isNativePlatform()) return original(base.origin + input, { ...init, credentials: "omit" });

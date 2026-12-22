@@ -10,11 +10,12 @@ const snapshot = (name) =>
   JSON.parse(fs.readFileSync(resolve(dir, name + ".json"), "utf8"));
 const rows = snapshot("official_morning_conditions");
 assert.equal(new Set(rows.map((r) => r.resort_id)).size, 9);
+const fixtureTime = new Date(rows[0].observation_date + "T18:00:00+09:00");
 const root = "mobile/ios/App/App/public";
 const base = "https://localhost";
 const mkSession = (guest) => {
   const id = "11111111-1111-4111-a111-111111111111",
-    exp = Math.floor(Date.now() / 1000) + 3600;
+    exp = Math.floor(fixtureTime.getTime() / 1000) + 3600;
   return {
     user: {
       id,
@@ -23,7 +24,7 @@ const mkSession = (guest) => {
         ? {}
         : {
             email: "fixture@example.test",
-            email_confirmed_at: new Date().toISOString(),
+            email_confirmed_at: fixtureTime.toISOString(),
           }),
     },
     access_token:
@@ -102,14 +103,30 @@ const mkSession = (guest) => {
           nativeCallback: () => 0,
         };
       });
+      let guestKey;
       await c.exposeFunction("sendTestReport", (args) => {
         if (args.url === "https://snowviking.jp/api/operations/kurodake") {
           assert.equal(args.method, "GET");
           assert.deepEqual(args.headers, {Accept:"application/json"});
-          const stamp = new Date().toISOString();
+          const stamp = fixtureTime.toISOString();
           return {status:200,data:{source:"https://www.rinyu.co.jp/kurodake/",checkedAt:stamp,updatedAt:stamp,
             windMs:15,lines:[{kind:"ropeway",state:"suspended",reason:"wind"},{kind:"lift",state:"partial",reason:null}]}};
         }
+        if (args.url === "https://snowviking.jp/api/guest/posts") {
+          assert.equal(args.headers.Origin, "capacitor://localhost");
+          assert.match(args.headers.Authorization, /^Guest [a-f0-9]{64}$/);
+          guestKey ??= args.headers.Authorization;
+          assert.ok(guestKey === args.headers.Authorization);
+          if (args.method === "POST") {
+            assert.equal(args.data.captchaToken, "guest-fixture-token");
+            reports.push(args.data);
+            return {status:201,data:{ok:true}};
+          }
+          return {status:200,data:{enabled:true,ids:[],allowed:true,retryAfterSeconds:0,
+            serverTime:fixtureTime.toISOString(),nextAllowedAt:null}};
+        }
+        if (args.url === "https://snowviking.jp/api/posts/manage" && args.method === "GET")
+          return {status:200,data:{ids:[]}};
         assert.equal(args.url, "https://snowviking.jp/api/posts");
         assert.equal(
           args.headers.authorization,
@@ -121,7 +138,7 @@ const mkSession = (guest) => {
           data: {
             ok: true,
             allowed: true,
-            serverTime: new Date().toISOString(),
+            serverTime: fixtureTime.toISOString(),
             nextAllowedAt: null,
             retryAfterSeconds: 0,
           },
@@ -152,13 +169,10 @@ const mkSession = (guest) => {
         }
         if (path === "/auth/v1/user") return reply(session?.user || {});
         if (path === "/auth/v1/settings")
-          return reply({ external: { anonymous_users: true } });
+          return reply({ external: { anonymous_users: false } });
         if (path === "/auth/v1/signup" || path === "/auth/v1/token") {
           const payload = req.postDataJSON();
-          if (
-            payload.gotrue_meta_security?.captcha_token !==
-            "guest-fixture-token"
-          )
+          if (payload.gotrue_meta_security?.captcha_token || !payload.email)
             return reply({}, 400);
           events.push(path);
           session = mkSession(path.endsWith("signup"));
@@ -168,6 +182,7 @@ const mkSession = (guest) => {
         return r.abort();
       });
       const p = await c.newPage();
+      await p.clock.setFixedTime(fixtureTime);
       p.setDefaultTimeout(4500);
       p.on("pageerror", (e) => errors.push(e.message.slice(0, 135)));
       const go = (path) =>
@@ -197,7 +212,7 @@ const mkSession = (guest) => {
               ),
             );
           if (row.temperature_c != null)
-            assert.ok(txt.includes(row.temperature_c + "℃"));
+            assert.ok(txt.includes(row.temperature_c + "℃"), "temperature " + row.resort_id + " " + txt);
           if (row.snow_depth_cm != null)
             assert.ok(txt.includes(row.snow_depth_cm + "cm"));
         }
@@ -266,13 +281,13 @@ const mkSession = (guest) => {
             await p.locator("input[type=password]").fill("fixture-only");
             await p.locator("form button.ui-primary").click();
             await p.waitForURL(base + "/");
-            assert.deepEqual(await p.evaluate(() => window.bridgeCalls), [hl]);
+            assert.deepEqual(await p.evaluate(() => window.bridgeCalls), []);
           }
           await go(post);
           await p.locator("#snow-type").waitFor();
           await check();
           if (guest) {
-            await p.locator("main button.ui-secondary").first().click();
+            await p.getByRole("button",{name:{"ja":"本人確認","en":"Verify you are human","zh-Hans":"进行人机验证","zh-Hant":"進行真人驗證"}[lang],exact:true}).click();
             assert.deepEqual(await p.evaluate(() => window.bridgeCalls), [hl]);
           }
           const msg = "日本語の粉雪・简体中文・繁體中文";
@@ -303,7 +318,7 @@ const mkSession = (guest) => {
               !!localStorage.getItem("snow-native-rtgqyctqjfoercdymssd-auth"),
           ),
         );
-        assert.deepEqual(events, ["/auth/v1/signup", "/auth/v1/token"]);
+        assert.deepEqual(events, ["/auth/v1/token"]);
         assert.deepEqual(errors, []);
         console.log(
           lang,
