@@ -25,7 +25,10 @@ export function initializeApi() {
     if (input === "/api/operations/kurodake" && (init?.method ?? "GET") === "GET") {
       if (!Capacitor.isNativePlatform()) return original(base.origin + input, { ...init, credentials: "omit" });
       const result = await CapacitorHttp.request({
-        url: base.origin + input, method: "GET", headers: { Accept: "application/json" },
+        // Preview deliberately returns 404 for this public production-only feed.
+        // No caller-supplied URL, query, body or authorization is forwarded.
+        url: directDevelopmentPosts ? "https://snowviking.jp/api/operations/kurodake" : base.origin + input,
+        method: "GET", headers: { Accept: "application/json" },
         connectTimeout: 8000, readTimeout: 10000, disableRedirects: true,
       });
       return Response.json(result.status === 200 ? result.data : null);
