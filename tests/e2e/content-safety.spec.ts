@@ -39,7 +39,11 @@ test('content safety UI: failure, confirmation, account-scoped counts, logout an
  page.once('dialog',d=>d.dismiss());await page.getByRole('button',{name:'この投稿者をブロック',exact:true}).click();expect(blocks).toBe(0);
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'この投稿者をブロック',exact:true}).click();await expect(page.getByText('「安全機能UIテスト」',{exact:true})).toHaveCount(0);expect(blocks).toBe(1);
  await page.goto('/?region=sapporo&tab=live');const card=page.getByRole('article',{name:'スノークルーズオーンズ',exact:true});await expect(card.getByText('現地投稿なし',{exact:true})).toBeVisible();
- await page.getByRole('button',{name:'ログアウト',exact:true}).click();await expect(card.getByText('最新投稿 1件',{exact:true})).toBeVisible();
+ await page.goto('/me');
+ await page.getByRole('button',{name:'ログアウト',exact:true}).click();
+ await expect(page).toHaveURL('http://127.0.0.1:3100/');
+ await page.goto('/?region=sapporo&tab=live');
+ await expect(card.getByText('最新投稿 1件',{exact:true})).toBeVisible();
  await page.goto('/login?next=%2Fsettings');await page.getByLabel('メールアドレス').fill('snow@example.test');await page.getByLabel('パスワード',{exact:true}).fill('fixture-password-123');await page.getByRole('button',{name:'ログイン',exact:true}).click();
  await expect(page.getByRole('button',{name:'解除',exact:true})).toBeVisible();page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'解除',exact:true}).click();await expect(page.getByText('ブロックした投稿者はいません。',{exact:true})).toBeVisible();
  await page.goto(detail);await expect(page.getByText('「安全機能UIテスト」',{exact:true})).toBeVisible();expect(reports).toBe(2);

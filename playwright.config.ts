@@ -24,6 +24,11 @@ export default defineConfig({
       reuseExistingServer: false,
       env: {
         SNOW_E2E: "1",
+        ...(process.env.NEXT_PUBLIC_HCAPTCHA_SITE_KEY === "guest-fixture-site" ? {
+          NODE_OPTIONS: "--require=./tests/guest-browser-fixture.cjs",
+          GUEST_HCAPTCHA_SECRET: "fixture-only",
+          GUEST_SUPABASE_SERVICE_KEY: "fixture-only",
+        } : {}),
         NEXT_PUBLIC_SITE_URL: "http://127.0.0.1:3100",
         NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
         NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:

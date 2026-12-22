@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 
 ocr = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/check-asari-daily-report.py"))
 reports = {
+    "20261221073430": ("07:33", -12, 100, -7, 60),
     "20261218072613": ("07:24", -5, 100, 1, 55),
     "20261217073803": ("07:36", -10, 110, -5, 60),
     "20261212074517": ("07:23", -6, 80, -3, 40),
@@ -65,6 +66,14 @@ class WeatherGrid(unittest.TestCase):
                 boxes = ocr["report_boxes"](page)
                 self.assertEqual(boxes["peak_temp"], (left + 683, top + 274, left + 1396, top + 349))
                 self.assertEqual(boxes["base_depth"], (left + 1416, top + 460, left + 2050, top + 535))
+                streak = page.copy()
+                ImageDraw.Draw(streak).line((35, top + 239, 2450, top + 239), fill=0)
+                self.assertEqual(ocr["report_boxes"](streak), boxes)
+                # A second viable boundary must not silently move a cell.
+                draw.line((left, top + 276, left + 2060, top + 276), fill=0, width=3)
+                with self.assertRaises(ValueError):
+                    ocr["report_boxes"](page)
+                draw.rectangle((left, top + 274, left + 2060, top + 279), fill=255)
                 draw.rectangle((left, top + 262, left + 2060, top + 268), fill=255)
                 with self.assertRaises(ValueError):
                     ocr["report_boxes"](page)
@@ -78,7 +87,7 @@ def verify_pdf(path):
     assert result["report_at"] == f"{day}T{stamp}:00+09:00"
     assert [(s["location_kind"], s["temperature"]["value"], s["snow_depth"]["value"])
             for s in result["stations"]] == [("summit", peak, depth), ("base", base, base_depth)]
-    expected = {"20261217073803": "圧雪", "20261218072613": "湿雪"}.get(path.stem, "圧雪／粉雪")
+    expected = {"20261221073430": "圧雪", "20261217073803": "圧雪", "20261218072613": "湿雪"}.get(path.stem, "圧雪／粉雪")
     assert all(s["snow_quality"] == expected for s in result["stations"]), result
     print(path.name, "OK")
 

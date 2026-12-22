@@ -27,5 +27,5 @@ export function canPost(
 }
 
 export function canSubmitPost(user: Parameters<typeof canPost>[0]): boolean {
-  return user?.is_anonymous === true || canPost(user);
+  return canPost(user);
 }
