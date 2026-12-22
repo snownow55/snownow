@@ -82,3 +82,21 @@ test("missing or invalid CAPTCHA and foreign origins cannot insert; member sign-
   await page.getByRole("button", {name:"投稿する",exact:true}).click();
   expect((await posted).status()).toBe(201);
 });
+
+test("native guest API requires a separate device key and a verified challenge", async ({ request }) => {
+  test.skip(process.env.NEXT_PUBLIC_HCAPTCHA_SITE_KEY !== "guest-fixture-site", "local guest fixture only");
+  await request.post("http://127.0.0.1:54321/__control", { data: { reset: true } });
+  const endpoint = "/api/guest/posts";
+  const headers = { origin: "capacitor://localhost", authorization: "Guest " + "a".repeat(64) };
+  const data = { resort: "キロロ", area: "山頂・上部", snow_type: "圧雪", snowfall: "ほぼ無し", roughness: "きれい", crowd: "普通", comment: "native fixture", captchaToken: "guest-fixture-token" };
+  const status = await request.get(endpoint, { headers });
+  expect(status.status()).toBe(200);
+  expect(status.headers()["set-cookie"]).toBeUndefined();
+  for (const authorization of ["", "Bearer member", "Guest invalid"]) {
+    expect((await request.post(endpoint, { headers: { ...headers, authorization }, data })).status()).toBe(403);
+  }
+  expect((await request.post(endpoint, { headers: { ...headers, origin: "https://other.invalid" }, data })).status()).toBe(403);
+  expect((await request.post(endpoint, { headers, data: { ...data, captchaToken: "invalid" } })).status()).toBe(403);
+  expect((await request.post(endpoint, { headers, data })).status()).toBe(201);
+  expect((await request.post(endpoint, { headers, data })).status()).toBe(429);
+});

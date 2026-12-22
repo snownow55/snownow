@@ -30,12 +30,18 @@ function database() {
 
 async function handle(request: NextRequest) {
   const read = request.method === "GET";
-  const origin = read ? request.headers.get("x-guest-status") : request.headers.get("origin");
-  if (!origin || !isAllowedPostOrigin(request.url, origin) ||
-      (read && request.headers.has("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) return reply({ error: "Forbidden" }, 403);
+  // Native HTTP has no browser cookie contract. Never use ambient cookies for native requests.
+  const native = request.headers.get("origin") === "capacitor://localhost";
+  const auth = request.headers.get("authorization");
+  const key = native && process.env.NATIVE_APP_API_ENABLED === "true"
+    ? /^Guest ([a-f0-9]{64})$/.exec(auth ?? "")?.[1] : undefined;
+  if (native ? !key : auth !== null) return reply({ error: "Forbidden" }, 403);
+  const origin = read && !native ? request.headers.get("x-guest-status") : request.headers.get("origin");
+  if (!origin || (!native && !isAllowedPostOrigin(request.url, origin)) ||
+      (read && !native && request.headers.has("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) return reply({ error: "Forbidden" }, 403);
   const secure = origin.startsWith("https:");
   const cookie = secure ? "__Host-sv-guest" : "sv-local-guest";
-  const saved = request.cookies.get(cookie)?.value;
+  const saved = native ? key : request.cookies.get(cookie)?.value;
   const existing = saved && /^[a-f0-9]{64}$/.test(saved) ? saved : null;
   if (read && !existing && request.headers.has("x-guest-owner")) return reply({ ids: [] });
   if (!read && !existing) return reply({ error: "Guest session required" }, 403);
@@ -47,7 +53,7 @@ async function handle(request: NextRequest) {
   if (!client) return unavailable();
   const db = client;
   const token = existing ?? randomBytes(32).toString("hex");
-  const token_hash_in = createHash("sha256").update(token).digest("hex");
+  const token_hash_in = createHash("sha256").update(native ? "ios:" + token : token).digest("hex");
   async function rpc(op: string, args: Record<string, unknown> = {}) {
     const { data, error } = await db.rpc("guest_post_operation", { op, token_hash_in, ...args });
     if (error) {
