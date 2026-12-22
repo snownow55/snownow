@@ -31,3 +31,9 @@ UPDATE snownow_private.guest_control SET enabled=false WHERE singleton RETURNING
 - OWNER_PGLITE_MODULE に既存の PGlite モジュールを設定し node tests/guest-posts-rls.mjs
 - NEXT_PUBLIC_HCAPTCHA_SITE_KEY=guest-fixture-site npx playwright test guest-posting four-languages auth.spec
 - Playwright はローカルの疑似 Supabase と hCaptcha を使う。実メール配信、実サイトキー、Vercel の接続元 IP は別途検証する。
+
+## 12月22日確認時点の開発DB用一括手順
+
+手順2の適用と監査は [開発用一括SQL](../supabase/operations/guest/dev-apply-and-check.sql) でまとめて実行できる。個別の適用SQLと二重に実行しない。接続先の画面表示が snownow-dev であることを確認する。既存ユーザーID集合の照合と投稿件数の確認は誤操作防止の補助。環境コピー等で同じデータを持つプロジェクトを識別する機能はない。
+
+実行結果は従来の6項目と data_and_morning_unchanged の計7項目。すべて true で停止状態。監査項目に false または NULL があればコミット前に例外を発生させる。DEV_SNAPSHOT_CHANGED_OR_WRONG_PROJECT は接続先とデータ変動を再照合する。ALREADY_INSTALLED の場合は再適用せず読み取り専用監査を使う。保護条件を削除して続行しない。
