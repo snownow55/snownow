@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 
 def check(path, expected):
-    if not expected.isdecimal() or int(expected) <= 8:
+    if not expected.isdecimal() or int(expected) <= 9:
         raise ValueError("Missing App Store Connect build number")
     with ZipFile(path) as package:
         names = package.namelist()

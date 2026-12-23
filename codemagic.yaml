@@ -33,8 +33,8 @@ workflows:
           case "$latest_build" in
             ''|*[!0-9]*) echo "App Store Connect did not return an integer build number." >&2; exit 1 ;;
           esac
-          if [ "$latest_build" -lt 8 ]; then
-            echo "App Store Connect history is missing the previously uploaded iOS build 8." >&2
+          if [ "$latest_build" -lt 9 ]; then
+            echo "App Store Connect history is missing the previously uploaded iOS build 9." >&2
             exit 1
           fi
           next_build=$((latest_build + 1))
