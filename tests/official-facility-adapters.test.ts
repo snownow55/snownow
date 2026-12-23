@@ -301,9 +301,9 @@ test("Orofure scopes readings to the dated table and keeps missing snow separate
   assert.equal(row.official_snow_quality, "サラ雪");
   assert.equal(row.new_snow_cm, null);
   const partial = await ingest("orofure-html", orofurePanel(weatherRow("新雪量", "0cm") +
-    weatherRow("積雪", "―") + weatherRow("雪質", "未発表") + weatherRow("気温", "2")));
-  assert.equal(partial.row.new_snow_cm, 0);
-  assert.equal(partial.row.snow_depth_cm, null);
+    weatherRow("積雪", "0cm") + weatherRow("雪質", "未発表") + weatherRow("気温", "2")));
+  assert.equal(partial.row.new_snow_cm, null);
+  assert.equal(partial.row.snow_depth_cm, 0);
   assert.equal(partial.row.temperature_c, null);
   assert.equal(partial.row.official_snow_quality, null);
 });

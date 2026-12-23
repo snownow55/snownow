@@ -531,11 +531,36 @@ function datedPanel(site: "orofure" | "moiwa" | "asahidake") {
       ...(site === "asahidake" ? { location_name: "姿見駅" } : {}),
       temperature: /°C$/i.test(temp) ? measure(temp, "C") : null,
       snow_depth: cm(field(labels.snow_depth)),
-      new_snow: cm(field(/^新雪量?\s*[:：]?\s*/)),
-      snow_quality: /^(?:[ァ-ヶー一-龯ぁ-ん]+[・/／]?){1,2}$/u.test(quality.slice(0, 33)) &&
+      new_snow: null,
+      snow_quality: site !== "asahidake" && /^(?:[ァ-ヶー一-龯ぁ-ん]+[・/／]?){1,2}$/u.test(quality.slice(0, 33)) &&
         quality.length <= 32 && /雪|パウダー|アイスバーン|ザラメ/.test(quality) &&
         !/未発表|なし|不明|更新|予定|予報|降雪|積雪/.test(quality) ? quality : null,
     };
+  };
+}
+
+// The date is the day the page was checked. Preserve both stations in the
+// human-readable location for clients that only have one numeric depth.
+function tenguyama(body: unknown, fetched: Date) {
+  if (typeof body !== "string") throw new Error("Expected HTML");
+  const panel = body.replace(/<!--[\s\S]*?-->|<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
+  const snow = [...panel.matchAll(/<li\b[^>]*class=["']p-page-top-info-weather-snow-list__item["'][^>]*>([\s\S]*?)<\/li>/gi)]
+    .map(m => lines(m[1]).join("").replace(/\s/g, ""));
+  const depth = (station: string) => {
+    const values = snow.filter(s => s.startsWith(station));
+    const raw = values[0]?.slice(station.length);
+    return values.length === 1 && /^\d+(?:\.\d+)?cm$/i.test(raw) && parseFloat(raw) <= 3000 ? parseFloat(raw) : null;
+  };
+  const top = depth("山頂"), base = depth("山麓");
+  const label = top !== null ? "山頂" : base !== null ? "山麓" : "未発表";
+  const extra = top !== null && base !== null ? `・山麓${base}cm` : "";
+  const temp = panel.match(/id="weather-temp"[^>]*>([^<]+)<\/span>\s*<span[^>]*id="weather-temp-unit"[^>]*>\s*℃\s*<\/span>/i);
+  const temperature = measure(temp?.[1], "C");
+  return {
+    observation_date: japanDate(fetched), status: "success",
+    location_name: `HP確認日・更新日時不明・積雪${label}${extra}・気温は小樽市（OpenWeather）`,
+    snow_depth: top === null && base === null ? null : { value: top ?? base, unit: "cm" },
+    temperature: temperature && Math.abs(temperature.value) <= 65 ? temperature : null,
   };
 }
 
@@ -550,6 +575,7 @@ const kurodakeAdapter: Adapter = {
   parse: kurodake,
 };
 const adapters = new Map<string, Adapter>([
+  ["tenguyama-html", { resortName: "小樽天狗山スキー場", url: "https://tenguyama.ckk.chuo-bus.co.jp/", format: "html", parse: tenguyama }],
   ["orofure-html", { resortName: "オロフレスキー場", url: "https://orofure.web.fc2.com/gelande.html", format: "html", parse: datedPanel("orofure") }],
   ["sapporo-moiwa-html", { resortName: "札幌藻岩山スキー場", url: "https://sapporo-moiwa.jp/skiareainformation/", format: "html", parse: datedPanel("moiwa") }],
   ["asahidake-html", { resortName: "旭岳ロープウェイ", url: "https://asahidake.hokkaido.jp/ja/", format: "html", parse: datedPanel("asahidake") }],

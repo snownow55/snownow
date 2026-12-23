@@ -39,6 +39,12 @@ jobs:
           node-version: '24'
       - name: Install dependencies
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Read rendered Tenguyama weather (static HTML fallback for snow)
+        if: inputs.facility == 'tenguyama'
+        continue-on-error: true
+        run: |
+          npm ci --include=dev --ignore-scripts --no-audit --no-fund
+          node scripts/read-tenguyama.mjs "$RUNNER_TEMP/tenguyama-panel.html"
       - name: Install Asari OCR tools
         if: inputs.facility == 'asari'
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends poppler-utils tesseract-ocr-eng tesseract-ocr-jpn tesseract-ocr python3-pil
