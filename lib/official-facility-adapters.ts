@@ -484,6 +484,86 @@ function mountRacey(body: unknown, fetched: Date) {
   };
 }
 
+// Parse only dated resort panels. A nearby lift time, blog entry or forecast
+// must not date the weather readings. These parsers never enable a source.
+function datedPanel(site: "orofure" | "moiwa" | "asahidake") {
+  return (body: unknown, fetched: Date) => {
+    if (typeof body !== "string") throw new Error("Expected HTML");
+    const clean = body.replace(/<!--[\s\S]*?-->|<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+      .replace(/&#(?:8451|x2103);/gi, "℃").replace(/&minus;|&#8722;/gi, "−");
+    const missing = { status: "missing", observation_date: japanDate(fetched) };
+    let stamp: string;
+    let rows: string[];
+    if (site === "moiwa") {
+      const block = clean.split(/<div\s+class=["']course-status["'][^>]*>/i)[1]?.split(/<div\s+class=["']course-status-wrapper["']/i)[0];
+      const update = block?.match(/<p\s+class=["']update["'][^>]*>([\s\S]*?)<\/p>/i);
+      if (!block || !update) return missing;
+      stamp = lines(update[1]).join("").trim();
+      rows = Array.from(block.matchAll(/<p\s+class=["']read["']>([^<]+)<\/p>\s*<p\s+class=["'](?:snow-)?parameter(?:\s+en)?["']>([\s\S]*?)<\/p>/gi),
+        m => m[1].trim() + lines(m[2]).join(""));
+    } else {
+      const panel = site === "orofure"
+        ? clean.match(/<h1[^>]*>\s*ゲレンデ情報\s*<\/h1>\s*<p[^>]*>([^<]*)<\/p>\s*<table\b[^>]*>([\s\S]*?)<\/table>/i)
+        : clean.match(/姿見駅の現在の天候[^<]*<\/span>\s*<\/p>\s*<p[^>]*>([^<]*)<\/p>((?:(?!<\/table>)[\s\S])*)<\/table>/i);
+      if (!panel) return missing;
+      stamp = lines(panel[1]).join("");
+      rows = Array.from(panel[2].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi), m => lines(m[1]).join(""));
+    }
+    const date = dateOn(stamp);
+    const clock = stamp.replace(jstDate, "").match(/^\s*\.?\s*(am|pm)?\s*(\d{1,2}):(\d{2})\s*(am|pm)?\s*(?:現在|更新)?\s*$/i);
+    if (!date || !clock || (clock[1] && clock[4])) return missing;
+    const suffix = (clock[1] || clock[4])?.toLowerCase();
+    let hour = Number(clock[2]);
+    if (Number(clock[3]) > 59 || hour > 23 || (suffix && (hour < 1 || hour > 12))) return missing;
+    if (suffix) hour = hour % 12 + (suffix === "pm" ? 12 : 0);
+    const at = date + "T" + String(hour).padStart(2, "0") + ":" + clock[3] + ":00+09:00";
+    if (!Number.isFinite(Date.parse(at)) || Date.parse(at) > fetched.getTime()) return missing;
+    const field = (label: RegExp) => {
+      const hits = rows.filter(r => label.test(r));
+      return hits.length === 1 ? hits[0].replace(label, "").trim() : "";
+    };
+    const quality = field(labels.snow_quality);
+    const cm = (v: string) => /^\d+(?:\.\d+)?\s*cm$/i.test(v) ? measure(v, "cm") : null;
+    const temp = field(labels.temperature);
+    return {
+      status: "success", observation_date: date,
+      ...(site === "moiwa" ? { published_at: at } : { observed_at: at }),
+      ...(site === "asahidake" ? { location_name: "姿見駅" } : {}),
+      temperature: /°C$/i.test(temp) ? measure(temp, "C") : null,
+      snow_depth: cm(field(labels.snow_depth)),
+      new_snow: null,
+      snow_quality: site !== "asahidake" && /^(?:[ァ-ヶー一-龯ぁ-ん]+[・/／]?){1,2}$/u.test(quality.slice(0, 33)) &&
+        quality.length <= 32 && /雪|パウダー|アイスバーン|ザラメ/.test(quality) &&
+        !/未発表|なし|不明|更新|予定|予報|降雪|積雪/.test(quality) ? quality : null,
+    };
+  };
+}
+
+// The date is the day the page was checked. Preserve both stations in the
+// human-readable location for clients that only have one numeric depth.
+function tenguyama(body: unknown, fetched: Date) {
+  if (typeof body !== "string") throw new Error("Expected HTML");
+  const panel = body.replace(/<!--[\s\S]*?-->|<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
+  const snow = [...panel.matchAll(/<li\b[^>]*class=["']p-page-top-info-weather-snow-list__item["'][^>]*>([\s\S]*?)<\/li>/gi)]
+    .map(m => lines(m[1]).join("").replace(/\s/g, ""));
+  const depth = (station: string) => {
+    const values = snow.filter(s => s.startsWith(station));
+    const raw = values[0]?.slice(station.length);
+    return values.length === 1 && /^\d+(?:\.\d+)?cm$/i.test(raw) && parseFloat(raw) <= 3000 ? parseFloat(raw) : null;
+  };
+  const top = depth("山頂"), base = depth("山麓");
+  const label = top !== null ? "山頂" : base !== null ? "山麓" : "未発表";
+  const extra = top !== null && base !== null ? `・山麓${base}cm` : "";
+  const temp = panel.match(/id="weather-temp"[^>]*>([^<]+)<\/span>\s*<span[^>]*id="weather-temp-unit"[^>]*>\s*℃\s*<\/span>/i);
+  const temperature = measure(temp?.[1], "C");
+  return {
+    observation_date: japanDate(fetched), status: "success",
+    location_name: `HP確認日・更新日時不明・積雪${label}${extra}・気温は小樽市（OpenWeather）`,
+    snow_depth: top === null && base === null ? null : { value: top ?? base, unit: "cm" },
+    temperature: temperature && Math.abs(temperature.value) <= 65 ? temperature : null,
+  };
+}
+
 const kitanaganuma = "https://ski-kitanaganuma.com/feed/";
 const horotachi = "https://www.horotachi-horokanai.com/blog-feed.xml";
 const { snowfall_24h, new_snow, snow_depth, temperature, snow_quality } = labels;
@@ -495,6 +575,10 @@ const kurodakeAdapter: Adapter = {
   parse: kurodake,
 };
 const adapters = new Map<string, Adapter>([
+  ["tenguyama-html", { resortName: "小樽天狗山スキー場", url: "https://tenguyama.ckk.chuo-bus.co.jp/", format: "html", parse: tenguyama }],
+  ["orofure-html", { resortName: "オロフレスキー場", url: "https://orofure.web.fc2.com/gelande.html", format: "html", parse: datedPanel("orofure") }],
+  ["sapporo-moiwa-html", { resortName: "札幌藻岩山スキー場", url: "https://sapporo-moiwa.jp/skiareainformation/", format: "html", parse: datedPanel("moiwa") }],
+  ["asahidake-html", { resortName: "旭岳ロープウェイ", url: "https://asahidake.hokkaido.jp/ja/", format: "html", parse: datedPanel("asahidake") }],
   ["kurodake-html", kurodakeAdapter],
   // Retain the registered production adapter key. A dated observation is also valid.
   ["kurodake-published-html", kurodakeAdapter],

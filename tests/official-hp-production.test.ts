@@ -147,3 +147,25 @@ test("Bankei private baseline, early depth change, unchanged values and a same-v
   assert.equal(rows[1].temperature_c,-5);
   assert.equal(rows[1].snow_depth_cm,60);
 });
+
+test("new production sources pin both IDs and only Otaru permits undated website readings", async () => {
+  const shared = { ...env, OFFICIAL_HP_USE_SHARED_ALLOWLIST: "true",
+    OFFICIAL_APPROVED_SOURCES: JSON.stringify({1:"https://www.sapporo-kokusai.jp/"}) };
+  for (const [facility, resort, id] of [["orofure",47,10],["moiwa",2,11],["asahidake",27,12],["tenguyama",7,13]] as const) {
+    const config = productionHpConfiguration(shared, facility);
+    assert.equal(config.approval.id, id);
+    assert.equal(config.target.resortId, resort);
+    const html = '<li class="p-page-top-info-weather-snow-list__item"><span>山頂</span><span>60</span>cm</li>';
+    const result = await collectProductionHp(config, {
+      loadSource: async () => ({id, resort_id: resort, resort_name: config.adapter.resortName, source_url: config.approval.url,
+        access_permission:"allowed", publication_permission:"allowed", enabled:true, adapter_key: config.target.key}),
+      store: async (_, row) => {
+        assert.equal(facility, "tenguyama");
+        assert.equal(row.snow_depth_cm, 60);
+        assert.equal(row.observed_at, null);
+        return "saved";
+      },
+    }, {now:()=>fetched,request: async()=>new Response(html,{headers:{"content-type":"text/html"}})});
+    assert.equal(result.result, facility === "tenguyama" ? "saved" : "withheld");
+  }
+});

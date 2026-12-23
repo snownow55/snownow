@@ -16,6 +16,10 @@ const hpSourceAllowlist = {
   6: "https://asari-ski.com/",
   7: "https://www.bankei.co.jp/",
   8: "https://www.kamui-skilinks.com/",
+  10: "https://orofure.web.fc2.com/gelande.html",
+  11: "https://sapporo-moiwa.jp/skiareainformation/",
+  12: "https://asahidake.hokkaido.jp/ja/",
+  13: "https://tenguyama.ckk.chuo-bus.co.jp/",
 } as const;
 const targets = {
   kokusai: { resortId: 11, sourceId: 1, key: "sapporo-kokusai-html" },
@@ -25,6 +29,10 @@ const targets = {
   sanlaiva: { resortId: 48, sourceId: 5, key: "sanlaiva-html" },
   asari: { resortId: 8, sourceId: 6, key: "asari-report-pdf" },
   bankei: { resortId: 14, sourceId: 7, key: "bankei-html" },
+  orofure: { resortId: 47, sourceId: 10, key: "orofure-html" },
+  moiwa: { resortId: 2, sourceId: 11, key: "sapporo-moiwa-html" },
+  asahidake: { resortId: 27, sourceId: 12, key: "asahidake-html" },
+  tenguyama: { resortId: 7, sourceId: 13, key: "tenguyama-html" },
   kamui: { resortId: 30, sourceId: 8, key: "kamui-html" },
 } as const;
 
@@ -81,7 +89,7 @@ export async function collectProductionHp(
         bankei.baselineOnly = true;
         throw new Error("BANKEI_BASELINE_ONLY");
       }
-      if (observation.status !== "success" || (!observation.observed_at && !observation.published_at && target.key !== "bankei-html")) {
+      if (observation.status !== "success" || (!observation.observed_at && !observation.published_at && target.key !== "bankei-html" && target.key !== "tenguyama-html")) {
         withheld = ["missing", "stale", "success"].includes(observation.status);
         throw new Error("HP_READING_WITHHELD");
       }
@@ -108,7 +116,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         fetch: (input, init) => fetch(input, { ...init, redirect: "error", signal: AbortSignal.timeout(10_000) }),
       },
     });
-    const outcome = await collectProductionHp(config, createCollectionStore(client), { resolveReport: productionReportResolver(client) });
+    const options: Parameters<typeof collectProductionHp>[2] = { resolveReport: productionReportResolver(client) };
+    if (config.target.key === "tenguyama-html" && process.env.RUNNER_TEMP) {
+      const fs = await import("node:fs/promises");
+      const file = process.env.RUNNER_TEMP + "/tenguyama-panel.html";
+      const stamp = (await fs.stat(file).catch(() => null))?.mtime;
+      if (stamp && Date.now() - stamp.getTime() < 90000 && stamp.getTime() <= Date.now()
+        && stamp.toLocaleDateString("sv-SE", {timeZone:"Asia/Tokyo"}) === new Date().toLocaleDateString("sv-SE", {timeZone:"Asia/Tokyo"})) {
+        options.request = async () => new Response(await fs.readFile(file), { headers: { "Content-Type": "text/html" } });
+        options.now = () => stamp;
+      }
+    }
+    const outcome = await collectProductionHp(config, createCollectionStore(client), options);
     console.log(JSON.stringify(outcome));
     if (!["saved", "duplicate", "withheld"].includes(outcome.result)) process.exitCode = 1;
   }

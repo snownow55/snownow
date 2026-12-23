@@ -286,3 +286,83 @@ test("Kamui keeps official quality verbatim and isolates missing, malformed and 
     assert.equal(row.official_snow_quality, null);
   }
 });
+
+const weatherRow = (label: string, value: string) => `<tr><th>${label}</th><td>${value}</td></tr>`;
+const orofurePanel = (body: string, stamp = "2026年11月21日 AM8:00現在") =>
+  `<h1>ゲレンデ情報</h1><p>${stamp}</p><table>${body}</table>`;
+
+test("Orofure scopes readings to the dated table and keeps missing snow separate from zero", async () => {
+  const panel = orofurePanel("<tr><td>　気温−6℃</td><td></td></tr>" +
+    "<tr><td>　積雪20cm</td></tr><tr><td>　雪質 サラ雪</td></tr>");
+  const { row } = await ingest("orofure-html", panel + "<table>" + weatherRow("新雪", "12cm") + "</table>");
+  assert.equal(row.observed_at, "2026-11-20T23:00:00.000Z");
+  assert.equal(row.temperature_c, -6);
+  assert.equal(row.snow_depth_cm, 20);
+  assert.equal(row.official_snow_quality, "サラ雪");
+  assert.equal(row.new_snow_cm, null);
+  const partial = await ingest("orofure-html", orofurePanel(weatherRow("新雪量", "0cm") +
+    weatherRow("積雪", "0cm") + weatherRow("雪質", "未発表") + weatherRow("気温", "2")));
+  assert.equal(partial.row.new_snow_cm, null);
+  assert.equal(partial.row.snow_depth_cm, 0);
+  assert.equal(partial.row.temperature_c, null);
+  assert.equal(partial.row.official_snow_quality, null);
+});
+
+test("Orofure rejects stale, undated, future and ambiguous reports and checks permissions before fetching", async () => {
+  const data = weatherRow("積雪", "10cm");
+  for (const stamp of ["2026/11/20 08:00", "08:00", "2026/11/21 2:00 pm", "2026/11/21 08:65"]) {
+    const { row } = await ingest("orofure-html", orofurePanel(data, stamp));
+    assert.equal(row.snow_depth_cm, null);
+    assert.notEqual(row.status, "success");
+  }
+  assert.equal((await ingest("orofure-html", orofurePanel(data + data))).row.status, "missing");
+  for (const permission of ["access_permission", "publication_permission"]) {
+    assert.equal((await ingest("orofure-html", orofurePanel(data), { [permission]: "unconfirmed" })).calls, 0);
+  }
+});
+
+test("Sapporo Moiwa uses publication time and reads visible quality rather than an icon", async () => {
+  const html = '<div class="course-status"><p class="update"><span>2026.11.21.</span>8:40更新</p>' +
+    '<p class="read">積雪</p><p class="parameter en">38<span>cm</span></p>' +
+    '<p class="read">気温</p><p class="parameter en">3<span>℃</span></p>' +
+    '<p class="read">雪質</p><p class="snow-parameter">硬雪<span><img alt="乾雪"></span></p></div>';
+  const { row } = await ingest("sapporo-moiwa-html", html);
+  assert.equal(row.published_at, "2026-11-20T23:40:00.000Z");
+  assert.equal(row.observed_at, null);
+  assert.equal(row.temperature_c, 3);
+  assert.equal(row.snow_depth_cm, 38);
+  assert.equal(row.official_snow_quality, "硬雪");
+  assert.equal(row.new_snow_cm, null);
+});
+
+test("Asahidake keeps Sugatami station distinct from the summit, forecast and weather", async () => {
+  const html = "<table><tr><th><p><span>姿見駅の現在の天候（標高1600m）</span></p><p>2026/11/21 9:00 am</p></th></tr>" +
+    weatherRow("天候", "雪") + weatherRow("気温", "-8℃") + weatherRow("積雪", "155cm") +
+    "</table><table>" + weatherRow("新雪量", "30cm") + "</table>";
+  const { row } = await ingest("asahidake-html", html);
+  assert.equal(row.observed_at, "2026-11-21T00:00:00.000Z");
+  assert.equal(row.location_name, "姿見駅");
+  assert.equal(row.temperature_c, -8);
+  assert.equal(row.snow_depth_cm, 155);
+  assert.equal(row.new_snow_cm, null);
+  assert.equal(row.official_snow_quality, null);
+  assert.equal((await ingest("asahidake-html", html.replace("姿見駅", "山頂"))).row.status, "missing");
+});
+
+test("Otaru separates city weather and two depths without inventing a publication time", async () => {
+  const depth = (name: string, value: string) => `<li class="p-page-top-info-weather-snow-list__item"><span>${name}</span><span>${value}</span><span>cm</span></li>`;
+  const base = depth("山麓", "50");
+  const temp = '<span id="weather-temp">−2</span><span id="weather-temp-unit">℃</span>';
+  const {row} = await ingest("tenguyama-html", temp + base + depth("山頂", "60"));
+  assert.equal(row.snow_depth_cm, 60);
+  assert.match(row.location_name, /積雪山頂・山麓50cm/);
+  assert.equal(row.temperature_c, -2);
+  assert.equal(row.observed_at, null);
+  assert.equal(row.published_at, null);
+  const fallback = (await ingest("tenguyama-html", base + depth("山頂", "—"))).row;
+  assert.equal(fallback.temperature_c, null);
+  assert.equal(fallback.snow_depth_cm, 50);
+  assert.match(fallback.location_name, /積雪山麓/);
+  assert.equal((await ingest("tenguyama-html", depth("山頂", "0"))).row.snow_depth_cm, 0);
+  assert.equal((await ingest("tenguyama-html", "")).row.status, "missing");
+});
