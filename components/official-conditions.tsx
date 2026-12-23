@@ -43,7 +43,8 @@ export function OfficialConditions({ condition, now, loading }: { condition?: Of
       <p className="mt-2 text-[10px] text-slate-500">{t("情報時刻：")}{showTime(condition.observed_at)}</p>}
     {current && condition.observed_at && condition.source_url === "https://asari-ski.com/" &&
       <p className="mt-2 text-[10px] text-slate-500">{t("日報記載時刻：")}{showTime(condition.observed_at)}</p>}
-    {current && condition.observed_at && hinata &&
+    {current && condition.observed_at && (hinata || condition.source_url === "https://orofure.web.fc2.com/gelande.html" ||
+      condition.source_url === "https://asahidake.hokkaido.jp/ja/") &&
       <p className="mt-2 text-[10px] text-slate-500">{t("観測時刻：")}{showTime(condition.observed_at)}</p>}
     {current && condition.published_at && <p aria-label={t(hinata ? "X投稿時刻：" : "公式情報の発表日時")} className="mt-2 text-[10px] text-slate-500">
       {t(hinata ? "X投稿時刻：" : "公式発表時刻：")}{showTime(condition.published_at)}

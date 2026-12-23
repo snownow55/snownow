@@ -4,7 +4,7 @@ import { translate, type MessageKey } from "./messages.ts";
 // Only known snow descriptions may use the UI dictionary. An unfamiliar
 // description (including a mixed phrase) is displayed verbatim as published.
 const qualities: ReadonlySet<string> = new Set([
-  "パウダー", "パウダースノー", "粉雪", "新雪", "圧雪", "圧雪／粉雪", "乾雪", "湿雪",
+  "パウダー", "パウダースノー", "粉雪", "新雪", "圧雪", "圧雪／粉雪", "乾雪", "サラ雪", "湿雪",
   "硬雪", "硬めの圧雪", "アイスバーン", "ザラメ", "ザラメ雪", "ざらめ雪",
   "シャバ雪・べちゃ雪", "みぞれ・雨",
 ] satisfies MessageKey[]);

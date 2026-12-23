@@ -479,6 +479,8 @@ const english = {
   "気温は山麓・積雪／新雪の地点未発表": "Temperature at base · Snow depth and new snow locations not announced",
   "営業終了後から": "Since closing",
   "降雪量（期間未発表）": "Snowfall (period not announced)",
+  "サラ雪": "Light, loose snow",
+  "姿見駅": "Sugatami Station",
   "乾雪": "Dry snow",
   "粉雪": "Powder",
   "圧雪／粉雪": "Groomed / Powder",
