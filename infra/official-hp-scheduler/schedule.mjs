@@ -15,6 +15,15 @@ export const schedule = [
   times: [...new Set([...morningChecks, ...followUp, ...refresh])].sort(),
 }));
 
+// Stagger new sources so the existing early dispatches retain their slots.
+// Undated Otaru readings receive a morning refresh even after early success.
+schedule.push(
+  { facility: "orofure", workflow: hpWorkflow, refresh: [], times: ["06:47","07:02","07:17","07:27","07:47","08:02","08:17","08:32","09:02"] },
+  { facility: "moiwa", workflow: hpWorkflow, refresh: ["08:47"], times: ["06:48","07:03","07:18","07:28","07:48","08:03","08:18","08:33","08:47","09:18"] },
+  { facility: "asahidake", workflow: hpWorkflow, refresh: ["09:04"], times: ["06:49","07:04","07:19","07:29","07:49","08:04","08:19","08:34","09:04","09:19"] },
+  { facility: "tenguyama", workflow: hpWorkflow, refresh: ["08:36"], times: ["06:51","07:06","07:21","07:46","08:06","08:36","09:06"] },
+);
+
 // Paid reads use three separate slots. A saved report suppresses the rest of the day.
 schedule.push({facility:"hinata", workflow:"collect-hinata.yml", refresh:[], times:["07:05","08:05","09:05"]});
 

@@ -348,3 +348,21 @@ test("Asahidake keeps Sugatami station distinct from the summit, forecast and we
   assert.equal(row.official_snow_quality, null);
   assert.equal((await ingest("asahidake-html", html.replace("姿見駅", "山頂"))).row.status, "missing");
 });
+
+test("Otaru separates city weather and two depths without inventing a publication time", async () => {
+  const depth = (name: string, value: string) => `<li class="p-page-top-info-weather-snow-list__item"><span>${name}</span><span>${value}</span><span>cm</span></li>`;
+  const base = depth("山麓", "50");
+  const temp = '<span id="weather-temp">−2</span><span id="weather-temp-unit">℃</span>';
+  const {row} = await ingest("tenguyama-html", temp + base + depth("山頂", "60"));
+  assert.equal(row.snow_depth_cm, 60);
+  assert.match(row.location_name, /積雪山頂・山麓50cm/);
+  assert.equal(row.temperature_c, -2);
+  assert.equal(row.observed_at, null);
+  assert.equal(row.published_at, null);
+  const fallback = (await ingest("tenguyama-html", base + depth("山頂", "—"))).row;
+  assert.equal(fallback.temperature_c, null);
+  assert.equal(fallback.snow_depth_cm, 50);
+  assert.match(fallback.location_name, /積雪山麓/);
+  assert.equal((await ingest("tenguyama-html", depth("山頂", "0"))).row.snow_depth_cm, 0);
+  assert.equal((await ingest("tenguyama-html", "")).row.status, "missing");
+});

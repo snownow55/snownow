@@ -46,7 +46,7 @@ function fixture(t, env, respond) {
 test("all eight facilities share the early slots and old-day slots stay excluded", () => {
   for (const time of ["06:45", "07:00", "07:15", "07:30"]) {
     const slots = dueSlots(Date.parse(`2026-12-07T${time}:00+09:00`));
-    assert.deepEqual(slots.map(({ facility }) => facility),
+    assert.deepEqual(slots.filter(slot => slot.planned === Date.parse(`2026-12-07T${time}:00+09:00`)).map(({ facility }) => facility),
       ["kokusai", "kurodake", "mount-racey", "nayoro-piyashiri", "sanlaiva", "asari", "bankei", "kamui"]);
   }
   assert.deepEqual(dueSlots(Date.parse("2026-12-07T00:02:00+09:00"),
@@ -238,4 +238,19 @@ test("Hinata is isolated to three daily X windows", () => {
     for(const slot of dueSlots(at)) if(slot.facility==="hinata"&&slot.planned===at)hits.push(slot.key.slice(-5));
   }
   assert.deepEqual(hits,["07:05","08:05","09:05"]);
+});
+
+test("new HP sources dispatch before 07:30 with individual refresh slots", () => {
+  const start = Date.parse("2026-12-23T06:45:00+09:00");
+  const hits = new Map();
+  for(let at=start; at<=start+160*60000; at+=60000) {
+    for(const slot of dueSlots(at)) if(slot.planned === at) {
+      if (!hits.has(slot.facility)) hits.set(slot.facility, []);
+      hits.get(slot.facility).push(slot.key.slice(-5));
+    }
+  }
+  for (const site of ["orofure","moiwa","asahidake","tenguyama"]) {
+    assert.ok(hits.get(site)[0]<"07:30");
+    assert.ok(hits.get(site).at(-1)>="09:00");
+  }
 });
