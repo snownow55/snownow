@@ -15,6 +15,7 @@ test("a guest posts after CAPTCHA, retains the cooldown, and sees member signup 
   await page.getByRole("button", { name: "投稿する", exact: true }).click();
   expect((await submission).postDataJSON().captchaToken).toBe("guest-fixture-token");
   await expect(page.getByRole("heading", { name: "匿名で投稿しました。" })).toBeVisible();
+  await expect(page.getByText(/次の投稿まであと\d+分\d+秒/)).toBeVisible();
   await expect(page.getByRole("link", { name: "無料でアカウント登録" })).toBeVisible();
   await page.getByRole("link", { name: "投稿先のスキー場を見る" }).click();
   await expect(page.getByText("匿名ユーザー", { exact: true })).toBeVisible();
@@ -52,8 +53,13 @@ for (const [device, captcha, submit, success, join] of [
       await expect(page.locator("[data-test-captcha-language]")).toHaveAttribute("data-test-captcha-language", captcha);
       await page.getByRole("button", { name: submit, exact: true }).click();
       await expect(page.getByRole("heading", { name: success })).toBeVisible();
+      const countdown = device === "en-US" ? /Next report in \d+m \d+s/ : device === "zh-CN" ? /距下次发帖还有\d+分\d+秒/ : /距下次發文還有\d+分\d+秒/;
+      await expect(page.getByText(countdown)).toBeVisible();
       await expect(page.getByRole("link", { name: join, exact: true })).toHaveAttribute("href", "/signup?next=%2Fme");
       await expect(page.locator('a[href^="/resort/"]')).toHaveCount(1);
+      await page.goto("/post");
+      await expect(page.getByText(countdown)).toBeVisible();
+      await expect(page.getByRole("button", {name: submit, exact:true})).toBeDisabled();
     });
   });
 }

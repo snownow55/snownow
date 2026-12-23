@@ -67,10 +67,16 @@ function PostForm() {
           const data = response.ok ? await response.json() : null;
           const status = postingStatus(data);
           if (!active) return;
-          setGuestEnabled(data?.enabled === true && !!status);
-          setRemaining(status?.retryAfterSeconds ?? 0);
-          setDeadline(localPostingDeadline(status?.retryAfterSeconds ?? 0));
-        }).catch(() => { if (active) setGuestEnabled(false); });
+          if (!status) throw new Error("Guest status unavailable");
+          setLimitError("");
+          setGuestEnabled(data.enabled === true);
+          setRemaining(status.retryAfterSeconds);
+          setDeadline(localPostingDeadline(status.retryAfterSeconds));
+        }).catch(() => {
+          if (!active) return;
+          setGuestEnabled(false);
+          setLimitError("投稿可能時刻を確認できませんでした。再確認してください。");
+        });
       return () => { active = false; };
     }
     if (!canSubmitPost(user)) return;
@@ -85,6 +91,21 @@ function PostForm() {
     const timer = setInterval(() => setRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000))), 1000);
     return () => clearInterval(timer);
   }, [deadline]);
+
+  useEffect(() => {
+    if (!guest || loading || !captchaSiteKey) return;
+    // The native wrapper also emits visibilitychange on resume.
+    const refresh = () => {
+      if (!document.hidden) setLimitRefresh(n => n + 1);
+    };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) refresh(); };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, [guest, loading]);
 
   async function handleSubmit() {
     if (!(limitReady || canStartGuest) || remaining > 0 || submitting || selectionPending || master.loading || master.error || !selectedResort || selectionError) return;
@@ -119,7 +140,10 @@ function PostForm() {
             : postErrorMessage(response.status, payload));
         return;
       }
-      if (guest) setPostedAsGuest(resort);
+      if (guest) {
+        setPostedAsGuest(resort);
+        setLimitRefresh(n => n + 1);
+      }
       else router.push("/resort/" + encodeURIComponent(resort));
     } catch {
       setSubmitError("通信に失敗しました。もう一度お試しください。");
@@ -162,9 +186,26 @@ function PostForm() {
       </PageShell>
     );
 
+  const limitNotice = <>
+    <p role="status" className="my-3 text-sm">
+      {remaining > 0
+        ? t("次の投稿まであと{remaining}", { remaining: remainingPostTime(remaining, locale) })
+        : limitReady || guest
+          ? t("投稿は全スキー場合わせて1時間に1回までです。")
+          : t("投稿可能時刻を確認しています…")}
+    </p>
+    {limitError && <p role="alert" className="ui-error">{t(limitError)}
+      <button type="button" className="ui-secondary ml-2" onClick={() => {
+        setCheckedUser(null);
+        setLimitRefresh(n => n + 1);
+      }}>{t("再確認")}</button>
+    </p>}
+  </>;
+
   if (postedAsGuest) return <PageShell className="px-5 py-8">
     <section className="ui-card mx-auto max-w-md space-y-4 p-5">
       <h1 className="text-2xl font-bold">{t("匿名で投稿しました。")}</h1>
+      {limitNotice}
       <p>{t("無料会員になると、滑走カレンダーやお気に入りを使えます。")}</p>
       <div className="flex flex-wrap gap-2">
         <Link className="ui-primary" href="/signup?next=%2Fme">{t("無料でアカウント登録")}</Link>
@@ -192,6 +233,7 @@ function PostForm() {
           <p className="mt-2 text-sm text-slate-600">
             {t("今いるスキー場の状況を教えてください")}
           </p>
+          {guest && limitNotice}
         </header>
 
         <div className="ui-card space-y-6 p-4 sm:p-5">
@@ -327,8 +369,7 @@ function PostForm() {
             />
           </div>
 
-          <p role="status" className="my-3 text-sm">{remaining > 0 ? t("次の投稿まであと{remaining}", { remaining: remainingPostTime(remaining, locale) }) : limitReady || !user ? t("投稿は全スキー場合わせて1時間に1回までです。") : t("投稿可能時刻を確認しています…")}</p>
-          {limitError && <p role="alert" className="ui-error">{t(limitError)}<button type="button" className="ui-secondary ml-2" onClick={() => { setCheckedUser(null); setLimitRefresh((n) => n + 1); }}>{t("再確認")}</button></p>}
+          {!guest && limitNotice}
           {submitError && (
             <p role="alert" className="ui-error">
               {t(submitError)}
