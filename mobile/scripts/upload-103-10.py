@@ -34,8 +34,10 @@ def source(b):
             or b["status"] != "finished" or b["branch"] != "release/ios-1.0.3"
             or b["workflow"]["id"] != "ios-testflight" or b["commit"]["hash"] != COMMIT):
         raise ValueError("Unexpected build")
-    [artifact] = [a for a in b["artifacts"] if pathlib.PurePosixPath(a["name"]).name == "App.ipa"]
-    return artifact
+    files = [a for a in b["artifacts"] if a["name"].lower().endswith(".ipa")]
+    if len(files) != 1:
+        raise ValueError("Expected exactly one IPA")
+    return files[0]
 
 
 def download(path):
@@ -72,6 +74,7 @@ def find(version, number):
     params = urllib.parse.urlencode({"filter[app]": APP, "filter[version]": number,
         "filter[preReleaseVersion.version]": version, "filter[preReleaseVersion.platform]": "IOS"})
     rows = apple("builds?" + params)["data"]
+    print("ASC 1.0.3 (10) matches", len(rows), flush=True)
     if not rows:
         return None
     [row] = rows
@@ -107,5 +110,9 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
+        import traceback
+        for frame in traceback.extract_tb(exc.__traceback__):
+            if pathlib.Path(frame.filename).name in ("upload-103-10.py", "check-release-ipa.py"):
+                print("Transfer step", frame.name, "line", frame.lineno)
         print("Transfer stopped", type(exc).__name__, getattr(exc, "code", ""))
         raise SystemExit(1)
