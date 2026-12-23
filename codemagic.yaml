@@ -16,6 +16,15 @@ workflows:
         distribution_type: app_store
         bundle_identifier: jp.snowviking.app
     scripts:
+      - name: Set build number from App Store Connect history
+        script: |
+          set -eu
+          latest_build=$(app-store-connect get-latest-build-number "$APP_STORE_APPLE_ID" --platform IOS --all-versions)
+          if [ "$latest_build" != 9 ]; then
+            echo "Expected Apple build 9. Check TestFlight." >&2
+            exit 1
+          fi
+          echo "IOS_NEXT_BUILD=11" >> "$CM_ENV"
       - name: Check public production configuration
         script: node mobile/scripts/check-release-env.mjs
       - name: Check deployed native API before using build minutes
@@ -26,22 +35,11 @@ workflows:
           npm ci --prefix mobile
       - name: Build bundled client and prepare iOS project
         script: cd mobile && npm run ios:prepare
-      - name: Set build number from App Store Connect history
+      - name: Set distribution build number
         script: |
           set -eu
-          latest_build=$(app-store-connect get-latest-build-number "$APP_STORE_APPLE_ID" --platform IOS --all-versions)
-          case "$latest_build" in
-            ''|*[!0-9]*) echo "App Store Connect did not return an integer build number." >&2; exit 1 ;;
-          esac
-          if [ "$latest_build" -lt 9 ]; then
-            echo "App Store Connect history is missing the previously uploaded iOS build 9." >&2
-            exit 1
-          fi
-          next_build=$((latest_build + 1))
-          echo "Latest iOS build $latest_build, candidate 1.0.3 ($next_build)"
           cd "$CM_BUILD_DIR/mobile/ios/App"
-          agvtool new-version -all "$next_build"
-          echo "IOS_NEXT_BUILD=$next_build" >> "$CM_ENV"
+          agvtool new-version -all "$IOS_NEXT_BUILD"
       - name: Apply signing profiles
         script: |
           xcode-project use-profiles
@@ -52,7 +50,11 @@ workflows:
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
-    # Artifact only. No upload to Apple in this preparation workflow.
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false
 
   ios-auth-e2e:
     name: SNOW VIKING iOS (integrated development candidate, manual only)
