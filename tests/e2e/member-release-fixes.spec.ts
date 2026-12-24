@@ -60,6 +60,7 @@ for (const language of ["ja", "en"] as const) {
       await expect(page.getByRole("alert")).toHaveCount(0);
 
       await page.goto("/auth/callback?type=recovery&code=valid-fixture-code");
+      await page.getByRole("button").click();
       await expect(page).toHaveURL(/\/login\?error=callback$/);
       await expect(page.getByRole("alert").filter({ hasText: ja ? "認証リンクが無効" : "This link is invalid or expired" })).toBeVisible();
     });
