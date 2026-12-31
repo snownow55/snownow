@@ -377,3 +377,12 @@ test("Onze takes dated operating panel, not lift updates or announcements", asyn
   for(const other of [panel.replace("21日","20日"),panel.replace("07時","12時"),panel+panel])
     assert.notEqual((await ingest("onze-html",other)).row?.status,"success");
 });
+
+test("Horotachi RSS keeps yesterday's interval, temperature and published quality", async () => {
+  const xml = '<rss><item><guid>1</guid><link>https://www.horotachi-horokanai.com/post/test</link>' +
+    '<pubDate>Sat, 21 Nov 2026 00:00:00 GMT</pubDate><title>2026年11月21日</title>' +
+    '<description>昨日からの降雪量 10cm 天気 雪 ゲレンデ パウダースノー 気温 −10℃</description></item></rss>';
+  const {row} = await ingest("horotachi-rss",xml);
+  assert.deepEqual([row.new_snow_cm,row.snowfall_period,row.official_snow_quality,row.temperature_c,row.snow_depth_cm],
+    [10,"昨日から","パウダースノー",-10,null]);
+});

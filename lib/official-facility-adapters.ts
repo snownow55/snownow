@@ -268,13 +268,25 @@ function rss(endpoint: string, withTemperature: boolean) {
       const short = /(?:^|[^\d])(\d{1,2})月(\d{1,2})日/.exec(article);
       const articleDate = fullDate ?? (short && date.slice(0, 4) + "-" + short[1].padStart(2, "0") + "-" + short[2].padStart(2, "0"));
       if (articleDate !== date) continue;
+      if (withTemperature) {
+        const fresh = /(昨日から|昨夜から|昨晩から|営業終了後から)(?:の)?(?:新雪|降雪)量?\s*(?:は|が|:)?\s*(約)?\s*(\d+(?:\.\d+)?)\s*cm/i.exec(content);
+        const temp = /気温\s*(?:は|:)?\s*([+−-]?\d+(?:\.\d+)?\s*°C)/i.exec(content);
+        const quality = /(?:ゲレンデ|雪質)\s*(?:は|:)?\s*(パウダースノー|パウダー|乾雪|粉雪|圧雪|湿雪|ザラメ雪)(?=\s|[。!、]|$)/.exec(content);
+        if (!fresh && !temp && !quality) continue;
+        candidates.push({timestamp: published.getTime(), report: {
+          status: "success", observation_date: date, published_at: published.toISOString(), reference_url: link.href,
+          new_snow: fresh ? measure(fresh[3], "cm") : null,
+          snowfall_period: fresh ? fresh[1] + (fresh[2] ? "（約）" : "") : null,
+          temperature: temp ? measure(temp[1], "C") : null, snow_quality: quality?.[1] ?? null,
+        }});
+        continue;
+      }
       const snow = /(昨夜から|昨晩から|昨日から|営業終了後から)(?:の)?(?:新雪|降雪|雪)?\s*(?:は|が|[:：])?\s*(約)?\s*(\d+(?:\.\d+)?)\s*cm/i.exec(content);
       if (!snow) continue;
-      const temperature = withTemperature ? /(?:気温)\s*[:：]?\s*([+−-]?\d+(?:\.\d+)?\s*(?:℃|°C))/i.exec(content) : null;
       candidates.push({ timestamp: published.getTime(), report: {
         status: "success", observation_date: date, published_at: published.toISOString(), reference_url: link.href,
         new_snow: measure(snow[3], "cm"), snowfall_period: snow[1] + (snow[2] ? "（約）" : ""),
-        temperature: temperature ? measure(temperature[1], "C") : null,
+        temperature: null,
       } });
     }
     return candidates.sort((a, b) => b.timestamp - a.timestamp)[0]?.report
