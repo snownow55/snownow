@@ -486,6 +486,7 @@ const english = {
   "降雪量（期間未発表）": "Snowfall (period not announced)",
   "サラ雪": "Light, loose snow",
   "姿見駅": "Sugatami Station",
+  "乾燥雪": "Dry snow",
   "乾雪": "Dry snow",
   "粉雪": "Powder",
   "圧雪／粉雪": "Groomed / Powder",

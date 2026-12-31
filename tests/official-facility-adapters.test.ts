@@ -366,3 +366,14 @@ test("Otaru separates city weather and two depths without inventing a publicatio
   assert.equal((await ingest("tenguyama-html", depth("山頂", "0"))).row.snow_depth_cm, 0);
   assert.equal((await ingest("tenguyama-html", "")).row.status, "missing");
 });
+
+test("Onze takes dated operating panel, not lift updates or announcements", async () => {
+  const panel = '<h2>11月21日の営業情報</h2><time>07時45分更新</time><div class="eigyo_data"><ul>' +
+    '<li><div>気温</div><span>-7℃</span></li><li><div>積雪</div><span>60cm</span></li>' +
+    '<li><div>雪質</div><span>乾燥雪</span></li></ul></div><time>08時30分更新</time>';
+  const {row} = await ingest("onze-html",panel);
+  assert.deepEqual([row.temperature_c,row.snow_depth_cm,row.official_snow_quality,row.new_snow_cm,row.published_at],
+    [-7,60,"乾燥雪",null,"2026-11-20T22:45:00.000Z"]);
+  for(const other of [panel.replace("21日","20日"),panel.replace("07時","12時"),panel+panel])
+    assert.notEqual((await ingest("onze-html",other)).row?.status,"success");
+});

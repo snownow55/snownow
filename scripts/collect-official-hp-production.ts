@@ -19,9 +19,11 @@ const hpSourceAllowlist = {
   10: "https://orofure.web.fc2.com/gelande.html",
   11: "https://sapporo-moiwa.jp/skiareainformation/",
   12: "https://asahidake.hokkaido.jp/ja/",
+  14: "https://onze.jp/",
   13: "https://tenguyama.ckk.chuo-bus.co.jp/",
 } as const;
 const targets = {
+  onze: { resortId: 9, sourceId: 14, key: "onze-html" },
   kokusai: { resortId: 11, sourceId: 1, key: "sapporo-kokusai-html" },
   kurodake: { resortId: 26, sourceId: 2, key: "kurodake-published-html" },
   "mount-racey": { resortId: 4, sourceId: 3, key: "mount-racey-html" },

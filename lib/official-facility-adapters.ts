@@ -486,7 +486,7 @@ function mountRacey(body: unknown, fetched: Date) {
 
 // Parse only dated resort panels. A nearby lift time, blog entry or forecast
 // must not date the weather readings. These parsers never enable a source.
-function datedPanel(site: "orofure" | "moiwa" | "asahidake") {
+function datedPanel(site: "onze" | "orofure" | "moiwa" | "asahidake") {
   return (body: unknown, fetched: Date) => {
     if (typeof body !== "string") throw new Error("Expected HTML");
     const clean = body.replace(/<!--[\s\S]*?-->|<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
@@ -494,7 +494,17 @@ function datedPanel(site: "orofure" | "moiwa" | "asahidake") {
     const missing = { status: "missing", observation_date: japanDate(fetched) };
     let stamp: string;
     let rows: string[];
-    if (site === "moiwa") {
+    if (site === "onze") {
+      if (!clean.includes("eigyo_data"))
+        return fixedHtml(/^(?:本日の)?営業情報/, { snow_depth, temperature, snow_quality })(clean, fetched);
+      const panels = [...clean.matchAll(/<h2>\s*(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日の営業情報\s*<\/h2>\s*<time>\s*(\d{1,2})時(\d{2})分更新\s*<\/time>\s*<div class=["']eigyo_data["']>\s*<ul>([\s\S]*?)<\/ul>/gi)];
+      if (panels.length !== 1) return missing;
+      const [, year, month, day, h, m, list] = panels[0];
+      const today = japanDate(fetched);
+      if (dateOn((year || today.slice(0,4)) + "年" + month + "月" + day + "日") !== today) return missing;
+      stamp = today + " " + h + ":" + m;
+      rows = [...list.matchAll(/<li>([\s\S]*?)<\/li>/gi)].map(item => lines(item[1]).join(""));
+    } else if (site === "moiwa") {
       const block = clean.split(/<div\s+class=["']course-status["'][^>]*>/i)[1]?.split(/<div\s+class=["']course-status-wrapper["']/i)[0];
       const update = block?.match(/<p\s+class=["']update["'][^>]*>([\s\S]*?)<\/p>/i);
       if (!block || !update) return missing;
@@ -527,7 +537,7 @@ function datedPanel(site: "orofure" | "moiwa" | "asahidake") {
     const temp = field(labels.temperature);
     return {
       status: "success", observation_date: date,
-      ...(site === "moiwa" ? { published_at: at } : { observed_at: at }),
+      ...(site === "moiwa" || site === "onze" ? { published_at: at } : { observed_at: at }),
       ...(site === "asahidake" ? { location_name: "姿見駅" } : {}),
       temperature: /°C$/i.test(temp) ? measure(temp, "C") : null,
       snow_depth: cm(field(labels.snow_depth)),
@@ -584,7 +594,7 @@ const adapters = new Map<string, Adapter>([
   ["kurodake-published-html", kurodakeAdapter],
   ["teine-html", html("サッポロテイネ", "https://sapporo-teine.com/snow/gelande-report", /^ゲレンデレポート/, four)],
   ["kiroro-html", html("キロロ", "https://www.kiroro.co.jp/ja/dashboard/", /^(?:ゲレンデ情報|ゲレンデコンディション|Snow Report)/i, four)],
-  ["onze-html", html("オーンズ", "https://onze.jp/", /^(?:本日の)?営業情報/, { snow_depth, temperature, snow_quality })],
+  ["onze-html", { resortName: "オーンズ", url: "https://onze.jp/", format: "html", parse: datedPanel("onze") }],
   ["kitanaganuma-rss", { resortName: "北長沼スキー場", url: kitanaganuma, format: "rss", parse: rss(kitanaganuma, false) }],
   ["kamui-html", { resortName: "カムイスキーリンクス", url: "https://www.kamui-skilinks.com/", format: "html", parse: kamui }],
   ["tomamu-html", html("星野リゾート トマム", "https://www.snowtomamu.jp/winter/ski/ski-slope/condition/", /^(?:ゲレンデコンディション|スキー場営業情報)/, four)],
