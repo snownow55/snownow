@@ -1,0 +1,20 @@
+name: Verify public Santa Page read
+on: workflow_dispatch
+permissions: {}
+jobs:
+  read:
+    if: github.repository == 'snownow55/snownow' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    environment: official-production
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          META_TOKEN: ${{ secrets.META_USER_ACCESS_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          try {
+            const r=await fetch("https://graph.facebook.com/v27.0/100063480522814/posts?fields=created_time,message&limit=10",{redirect:"error",headers:{Authorization:"Bearer "+process.env.META_TOKEN}})
+            const {error,data}=await r.json()
+            const rows=data?.map(x=>({at:Date.parse(x.created_time),fields:x.message?.match(/気温|積雪|降雪|新雪|雪質|天気/g)}))
+            console.log("SANTA",JSON.stringify({http:r.status,code:Number(error?.code),sub:Number(error?.error_subcode),pageAccess:/Page Public Content Access/i.test(error?.message),engagement:/pages_read_engagement/.test(error?.message),rows}))
+          } catch {console.log("SANTA unavailable")}
+          JS
