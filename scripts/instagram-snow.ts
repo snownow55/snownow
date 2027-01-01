@@ -74,16 +74,6 @@ export async function retrieve(site: Site, cfg: Config, request = fetch, now = (
   const target = sites[site];
   if (!/^v\d+\.\d+$/.test(cfg.version) || !/^\d+$/.test(cfg.actor) || !cfg.token.trim())
     throw Error("configuration");
-  if(process.env.MODE==="check" && site==="horotachi"){
-    try{
-      const dbg = new URL("https://graph.facebook.com/"+cfg.version+"/debug_token");
-      dbg.searchParams.set("input_token",cfg.token);
-      const r=await request(dbg,{headers:{Authorization:"Bearer "+cfg.token},redirect:"error",signal:AbortSignal.timeout(8000)});
-      const {data}=await r.json();
-      console.log("TOKEN_INFO",JSON.stringify([r.status,!!data?.is_valid,Number(data?.expires_at),Number(data?.data_access_expires_at),
-        ["instagram_basic","instagram_manage_insights","pages_read_engagement"].map(x=>!!data?.scopes?.includes(x))]));
-    }catch{console.log("TOKEN_INFO unavailable")}
-  }
   const day = japanDate(now());
   const fields = target.mode === "caption" ? "caption" : "media_url,children.limit(20){media_type,media_url}";
   const url = new URL("https://graph.facebook.com/"+cfg.version+"/"+cfg.actor);
@@ -100,9 +90,8 @@ export async function retrieve(site: Site, cfg: Config, request = fetch, now = (
   let downloads = 0;
   for (const post of posts.slice(0,8)) {
     const published = new Date(post.timestamp);
-    if (process.env.MODE==="check" && Number.isFinite(+published)){
-      const rows=post.caption?.normalize("NFKC").split(/\n/).filter(l=>/温|降雪|積雪|ゲレンデ|天気|雪質|昨日|月.*日/.test(l)).map(l=>l.replace(/https?:\S+/g,"").replace(/[^ぁ-んァ-ヶー一-龯°0-9\s.:+−ーCcm/()-]/g,"_").slice(0,45)).slice(0,10);
-      console.log("IG_METRIC",JSON.stringify([published.toISOString(),post.media_type,!!post.media_url,post.children?.data?.length,/^https:\/\/www\.instagram\.com\/(?:p|reel)\/[A-Za-z0-9_-]+\/?$/.test(post.permalink),japanDate(published)===day?rows:null]));
+    if (process.env.MODE==="check" && site==="horotachi" && post.caption && Number.isFinite(+published)){
+      console.log("IG_METRIC",JSON.stringify([published.toISOString(),captionReading(post.caption,japanDate(published))]));
     }
     if (!/(Z|[+-]\d\d:?\d\d)$/.test(post.timestamp) || !Number.isFinite(+published) ||
         published>now() || japanDate(published)!==day || !/^\d+$/.test(post.id) ||

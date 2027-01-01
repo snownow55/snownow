@@ -17,11 +17,21 @@ Image.MAX_IMAGE_PIXELS = 12000000
 def scan(data):
     image = Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP"))
     w, h = image.size
-    print("OCR_SAFE", w,h)
     if not 600 <= w <= 4096 or not 0.8 <= h/w <= 1.6 or w*h > Image.MAX_IMAGE_PIXELS:
         return None
     top = image.crop((0, 0, w, round(w*.64))).convert("L").resize((1200, 768))
     # White date ribbon above three fixed columns. Reject ambiguous layouts.
+    print("OCR_SAFE size",w,h)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp)/"top.png"
+        top.save(path)
+        detected=[]
+        for line in run("tesseract",str(path),"stdout","-l","eng","--psm","11","tsv").splitlines():
+            cols=line.split("\t")
+            if len(cols)==12 and re.search(r"date|slope|report|snow|temp|depth|jan|fri|dec|cm|[0-9]",cols[11],re.I):
+                detected.append([cols[11][:15],*cols[6:10]])
+        print("OCR_SAFE words",detected[:25])
+        print("OCR_SAFE histogram",[(y,sum(top.crop((0,y,1200,y+1)).histogram()[205:])) for y in range(150,650,10)])
     bands = []
     for y in range(220, 500):
         if sum(top.crop((0,y,1200,y+1)).histogram()[205:]) >= 680:
@@ -29,7 +39,6 @@ def scan(data):
                 bands.append([y,y])
             bands[-1][1] = y
     bands = [(a,b) for a,b in bands if 55 <= b-a <= 105]
-    print("OCR_SAFE bands",bands[:5])
     if len(bands) != 1:
         return None
     a,b = bands[0]
@@ -58,7 +67,6 @@ def scan(data):
         dates = []
         for cutoff in (160,185):
             stamp = read(date_cell, cutoff)
-            print("OCR_SAFE date",stamp[:32])
             match = re.fullmatch(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\s*([A-Z][a-z]{2})\s+(\d{1,2}),?\s*(20\d\d)",stamp)
             if not match:
                 return None
@@ -72,7 +80,6 @@ def scan(data):
         # Verify the three English headings in order before binding columns.
         labels = ImageOps.invert(top.crop((70,b+79,1130,b+122)))
         headings = re.sub("[^a-z]", "", read(labels, 82).lower())
-        print("OCR_SAFE headings",headings[:50])
         if not re.search("temperature.*snowdepth.*newsnow", headings):
             return None
 
@@ -91,7 +98,6 @@ def scan(data):
                     end+=1
                 digit_area = mask.crop((0,0,end,mask.height))
                 raw = read(ImageOps.invert(digit_area),128,True)
-                print("OCR_SAFE numbers",left,raw)
                 if not re.fullmatch(r"[+-]?\d{1,2}" if temp else r"\d{1,3}",raw):
                     return None
                 # A missed minus must not turn a cold reading into a positive one.
