@@ -18,6 +18,9 @@ export const schedule = [
 // Stagger new sources so the existing early dispatches retain their slots.
 // Undated Otaru readings receive a morning refresh even after early success.
 schedule.push(
+  { facility: "haginoyama", workflow: hpWorkflow, refresh: [], times: ["08:03","08:21","08:52","09:22"] },
+  { facility: "pirika", workflow: hpWorkflow, refresh: [], times: ["08:11","08:41","09:14","09:44","10:14"] },
+  { facility: "nanae", workflow: hpWorkflow, refresh: [], times: ["07:52","08:22","09:12","10:12","11:47"] },
   { facility: "horotachi", workflow: hpWorkflow, refresh: [], times: ["07:53","08:23","09:13","10:13"] },
   { facility: "onze", workflow: hpWorkflow, refresh: [], times: ["07:24","07:49","08:09","08:39","09:09"] },
   { facility: "orofure", workflow: hpWorkflow, refresh: [], times: ["06:47","07:02","07:17","07:27","07:47","08:02","08:17","08:32","09:02"] },

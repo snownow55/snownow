@@ -596,7 +596,72 @@ const kurodakeAdapter: Adapter = {
   format: "html",
   parse: kurodake,
 };
+function winterPanel(site: "haginoyama" | "nanae" | "pirika" | "bibai") {
+  return (body: unknown, fetched: Date) => {
+    const today = japanDate(fetched);
+    const missing = { status: "missing", observation_date: today };
+    if (typeof body !== "string") return missing;
+    const html = body.replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
+    const flat = (s = "") => lines(s).join(" ").replace(/\s+/g, " ");
+    let panel = "", clock = "", temperature = "", depth = "", quality = "";
+    if (site === "haginoyama") {
+      panel = flat(html.match(/class="flex_weather">([\s\S]*?)<h3>営業時間/iu)?.[1]);
+      const match = /^(\d+)月(\d+)日 .*?気温 (\d+時(?:\d+分)?)現在 /.exec(panel);
+      if (!match || dateOn(today.slice(0,4)+"年"+match[0]) !== today) return missing;
+      // The weather box omits the year. Require a recent dated news entry on the same page.
+      const news = html.match(/<dt>(\d{4}\.\d{1,2}\.\d{1,2})<\/dt>/)?.[1];
+      const age = Date.parse(today) - Date.parse(dateOn(news ?? "") ?? "");
+      if (!(age >= 0 && age <= 31 * 86400000)) return missing;
+      clock = match[3];
+      temperature = panel.match(/現在 ([^ ]+?\s*°C)(?: |$)/)?.[1] ?? "";
+      depth = panel.match(/積雪 (\d+\s*cm)(?: |$)/)?.[1] ?? "";
+      quality = panel.match(/雪質 (\S+)$/)?.[1] ?? "";
+    } else if (site === "nanae") {
+      panel = flat(html.match(/<section[^>]+id="today"[^>]*>([\s\S]*?)<\/section>/)?.[1]?.split('class="comment"')[0]);
+      const stamp = panel.match(/UPDATE:\s*(\d{4}\/\d+\/\d+) (\d+:\d{2})/);
+      if (!stamp || dateOn(stamp[1]) !== today) return missing;
+      clock = stamp[2];
+      temperature = panel.match(/ ([-+−]?\d+(?:\.\d+)?\s*°C)(?: |$)/)?.[1] ?? "";
+      const depths = [...panel.matchAll(/ (\d+\s*cm)(?= |$)/g)];
+      if (depths.length === 1 && !/新雪|降雪/.test(panel)) depth = depths[0][1];
+    } else if (site === "pirika") {
+      // Follow only today's dated ski report, never unrelated news links.
+      const links = [...html.matchAll(/<a href="(https:\/\/kurplazapirika\.net\/news\/\d+\/)"><p class="news_time">([\d.]+)<\/p><p>[^<]*本日のピリカスキー場営業情報<\/p>/g)]
+        .filter(m => dateOn(m[2]) === today);
+      if (links.length > 1) return missing;
+      if (links.length === 1) return { ...missing, report: links[0][1] };
+      panel = flat(html.match(/<p>([^<]*\d{4}年[^<]*現在[\s\S]*?)<\/p>/)?.[1]);
+      if (dateOn(panel) !== today) return missing;
+      clock = panel.match(/(\d+:\d{2})現在/)?.[1] ?? "";
+      temperature = panel.match(/気温:\s*山頂\s*([-+−]?\d+(?:\.\d+)?\s*°C)/)?.[1] ?? "";
+      depth = panel.match(/積雪:\s*山頂\s*(\d+\s*cm)/)?.[1] ?? "";
+      quality = panel.match(/雪質:\s*(\S+)/)?.[1] ?? "";
+    } else {
+      panel = flat(html.match(/<th[^>]*>本日の営業案内([\s\S]*?)営業時間/)?.[1]);
+      const stamp = panel.match(/^(\d+月\d+日)\(([日月火水木金土])\)/);
+      if (!stamp || dateOn(today.slice(0,4)+"年"+stamp[1]) !== today ||
+          "日月火水木金土"[new Date(today).getUTCDay()] !== stamp[2]) return missing;
+      temperature = panel.match(/気温 (\S+°C)/)?.[1]?.replace(/^ー/,"-") ?? "";
+      depth = panel.match(/積雪量 (\d+cm)/)?.[1] ?? "";
+      quality = panel.match(/雪質 (\S+)/)?.[1] ?? "";
+    }
+    const at = dateAndTime(clock,today,true);
+    if (site !== "bibai" && (!at || !Number.isFinite(Date.parse(at)) || Date.parse(at)>fetched.getTime())) return missing;
+    return {
+      status: "success", observation_date: today,
+      ...(site === "nanae" ? { published_at: at } : at ? { observed_at: at } : {}),
+      ...(site === "pirika" ? location("山頂") : {}),
+      temperature: measure(temperature,"C"), snow_depth: measure(depth,"cm"), new_snow: null,
+      snow_quality: /^[ぁ-んァ-ヶー一-龯]{1,20}(?:雪|パウダー|バーン)$|^(?:パウダー|ザラメ)$/.test(quality) ? quality : null,
+    };
+  };
+}
+
 const adapters = new Map<string, Adapter>([
+  ["haginoyama-html", { resortName: "萩の山スキー場", url: "https://haginoyama.com/", format: "html", parse: winterPanel("haginoyama") }],
+  ["pirika-html", { resortName: "今金町ピリカスキー場", url: "https://kurplazapirika.net/ski/", format: "html", parse: winterPanel("pirika") }],
+  ["nanae-html", { resortName: "函館七飯スノーパーク", url: "https://hakodate-nanae.jp/", format: "html", parse: winterPanel("nanae") }],
+  ["bibai-html", { resortName: "美唄国設スキー場", url: "https://bibaiski.jp/todays-information/", format: "html", parse: winterPanel("bibai") }],
   ["tenguyama-html", { resortName: "小樽天狗山スキー場", url: "https://tenguyama.ckk.chuo-bus.co.jp/", format: "html", parse: tenguyama }],
   ["orofure-html", { resortName: "オロフレスキー場", url: "https://orofure.web.fc2.com/gelande.html", format: "html", parse: datedPanel("orofure") }],
   ["sapporo-moiwa-html", { resortName: "札幌藻岩山スキー場", url: "https://sapporo-moiwa.jp/skiareainformation/", format: "html", parse: datedPanel("moiwa") }],

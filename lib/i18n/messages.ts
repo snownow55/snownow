@@ -354,6 +354,7 @@ const english = {
   "ザラメ": "Granular snow",
   "シャバ雪・べちゃ雪": "Slushy snow",
   "みぞれ・雨": "Sleet or rain",
+  "湿り雪": "Wet snow",
   "湿雪": "Wet snow",
   "嫌がらせ・暴言": "Harassment or abuse",
   "迷惑投稿・広告": "Spam or advertising",

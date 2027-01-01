@@ -8,6 +8,9 @@ import { runProductionPreflight, validateProductionConfiguration } from "./offic
 const projectRef = "rtgqyctqjfoercdymssd";
 const productionOrigin = "https://" + projectRef + ".supabase.co";
 const hpSourceAllowlist = {
+  20: "https://hakodate-nanae.jp/",
+  19: "https://kurplazapirika.net/ski/",
+  18: "https://haginoyama.com/",
   1: "https://www.sapporo-kokusai.jp/",
   2: "https://www.rinyu.co.jp/kurodake/",
   3: "https://suntec.yubari-mountracey.com/weather_traffic_test/",
@@ -24,6 +27,9 @@ const hpSourceAllowlist = {
   13: "https://tenguyama.ckk.chuo-bus.co.jp/",
 } as const;
 const targets = {
+  nanae: { resortId: 50, sourceId: 20, key: "nanae-html" },
+  pirika: { resortId: 52, sourceId: 19, key: "pirika-html" },
+  haginoyama: { resortId: 19, sourceId: 18, key: "haginoyama-html" },
   horotachi: { resortId: 22, sourceId: 15, key: "horotachi-rss" },
   onze: { resortId: 9, sourceId: 14, key: "onze-html" },
   kokusai: { resortId: 11, sourceId: 1, key: "sapporo-kokusai-html" },

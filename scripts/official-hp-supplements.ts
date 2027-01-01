@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { inspectBankeiConditions } from "../lib/official-facility-adapters.ts";
+import { facilityAdapter, inspectBankeiConditions } from "../lib/official-facility-adapters.ts";
 import { japanDate } from "../lib/official-conditions.ts";
-import { CollectionFailure, type OfficialReportResolver } from "../lib/official-collector.ts";
+import { readResponse, CollectionFailure, type OfficialReportResolver } from "../lib/official-collector.ts";
 
 const run = promisify(execFile);
 const asariOrigin = "https://asari-ski.com";
@@ -77,6 +77,12 @@ async function asariReport(url: string, fetched: Date, request: typeof fetch) {
 export function productionReportResolver(client: Pick<SupabaseClient, "rpc">, request: typeof fetch = fetch): OfficialReportResolver {
   return async (source, body, parsed, fetched) => {
     if (typeof body !== "string") return parsed;
+    if (source.adapter_key === "pirika-html") {
+      const url = (parsed as { report?: string }).report;
+      if (!url || !/^https:\/\/kurplazapirika\.net\/news\/\d+\/$/.test(url)) return parsed;
+      const response = await request(url, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000) });
+      return facilityAdapter("pirika-html")!.parse(await readResponse(response, "html"), fetched);
+    }
     if (source.adapter_key === "asari-report-pdf") {
       const url = asariReportUrl(body, japanDate(fetched));
       return url ? (await asariReport(url, fetched, request) ?? parsed) : parsed;

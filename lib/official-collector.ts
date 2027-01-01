@@ -174,7 +174,7 @@ const accept: Record<FacilityFormat, string> = {
   rss: "application/rss+xml, application/xml, text/xml",
 };
 
-async function readResponse(response: Response, format: FacilityFormat): Promise<unknown> {
+export async function readResponse(response: Response, format: FacilityFormat): Promise<unknown> {
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});
     throw new CollectionFailure("http");

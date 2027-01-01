@@ -386,3 +386,23 @@ test("Horotachi RSS keeps yesterday's interval, temperature and published qualit
   assert.deepEqual([row.new_snow_cm,row.snowfall_period,row.official_snow_quality,row.temperature_c,row.snow_depth_cm],
     [10,"昨日から","パウダースノー",-10,null]);
 });
+
+test("dated winter panels never reuse yesterday, tomorrow or missing measurements", async () => {
+  const today = () => new Date("2027-01-01T03:00:00Z");
+  const cases = [
+    ["haginoyama", '<div class="flex_weather">1月1日 天候 雪 気温 ８時現在 -1℃ 積雪 35cm 雪質 圧雪<h3>営業時間</h3></div><dt>2027.1.1</dt>',-1,35,"圧雪"],
+    ["pirika", "<p>2027年1月1日（金）8:00現在<br>気温：山頂-1.7℃ 山麓-3°C 雪質：湿り雪 積雪：山頂58cm 山麓40cm</p>",-1.7,58,"湿り雪"],
+    ["nanae", '<section id="today">UPDATE:2027/01/01 11:40 小雪 30 cm 0 ℃ 5 m/s</section>',0,30,null],
+    ["bibai", "<th>本日の営業案内</th>１月１日（金） 雪質 湿雪 積雪量 ５０cm 気温 ー１℃ 営業時間",-1,50,"湿雪"],
+  ] as const;
+  for(const [site,body,temp,cm,quality] of cases) {
+    const key = site + "-html";
+    const {row} = await ingest(key,body,{},today);
+    assert.deepEqual([row?.temperature_c,row?.snow_depth_cm,row?.official_snow_quality,row?.new_snow_cm],[temp,cm,quality,null]);
+    for(const time of ["2027-01-02T02:00Z","2026-12-31T14:59Z"])
+      assert.notEqual((await ingest(key,body,{},()=>new Date(time))).row?.status,"success");
+  }
+  assert.equal((await ingest("pirika-html",cases[1][1].replace("山頂58cm","山頂―"),{},today)).row?.snow_depth_cm,null);
+  assert.notEqual((await ingest("haginoyama-html",cases[0][1].replace("2027.","2026."),{},today)).row?.status,"success");
+  assert.notEqual((await ingest("nanae-html",cases[2][1],{},()=>new Date("2027-01-01T02:39Z"))).row?.status,"success");
+});
