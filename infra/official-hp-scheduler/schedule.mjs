@@ -29,6 +29,12 @@ schedule.push(
 // Paid reads use three separate slots. A saved report suppresses the rest of the day.
 schedule.push({facility:"hinata", workflow:"collect-hinata.yml", refresh:[], times:["07:05","08:05","09:05"]});
 
+// Shadow only until each source is verified and explicitly added to LIVE_FACILITIES_ADDITIONAL.
+schedule.push(
+  {facility:"ig-pippu", workflow:"collect-instagram.yml", refresh:[], times:["07:54","08:24","09:14"]},
+  {facility:"ig-horotachi", workflow:"collect-instagram.yml", refresh:[], times:["08:26","09:16","10:16"]},
+);
+
 const minute = 60_000;
 const day = 24 * 60 * minute;
 export const timeZoneOffset = 9 * 60 * minute;
