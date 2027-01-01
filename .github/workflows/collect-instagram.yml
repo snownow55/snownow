@@ -51,29 +51,6 @@ jobs:
           OFFICIAL_SUPABASE_SERVICE_KEY: ${{ (inputs.slot || inputs.mode == 'publish') && secrets.OFFICIAL_SUPABASE_SERVICE_KEY || '' }}
         run: |
           set -euo pipefail
-          if [[ "$MODE" == config && "$FACILITY" == ig-horotachi ]]; then
-            node --input-type=module <<'JS'
-          try {
-            const {META_GRAPH_VERSION:v,META_IG_USER_ID:id,META_USER_ACCESS_TOKEN:t}=process.env
-            if(v!=="v27.0"||id!=="17841453909065708"||!t) throw Error()
-            async function read(path,key,val){
-              const url=new URL("https://graph.facebook.com/"+v+"/"+path)
-              url.searchParams.set(key,val)
-              const r=await fetch(url,{headers:{Authorization:"Bearer "+t},redirect:"error",signal:AbortSignal.timeout(15000)})
-              return [r.status,await r.json()]
-            }
-            const [status,d]=await read("debug_token","input_token",t)
-            const data=d.data??{}
-            const name="horotachiski_yarubehorokanai"
-            const [http,b]=await read(id,"fields","business_discovery.username("+name+"){username}")
-            const match=b.business_discovery?.username===name
-            const scopes=Object.fromEntries(["instagram_basic","instagram_manage_insights","pages_read_engagement","pages_show_list","business_management"].map(x=>[x,data.scopes?.includes(x)===true]))
-            console.log("META_CHECK",JSON.stringify({status,valid:data.is_valid===true,expiry:Number(data.expires_at),dataExpiry:Number(data.data_access_expires_at),scopes,http,match,error:Number(b.error?.code||d.error?.code||0)}))
-            if(!match||!data.is_valid)process.exitCode=1
-          } catch {console.log("META_CHECK unavailable");process.exitCode=1}
-          JS
-            exit 0
-          fi
           node scripts/collect-instagram.ts | tee "$RUNNER_TEMP/ig-result"
           echo "result=$(awk '/^RESULT /{print $2}' "$RUNNER_TEMP/ig-result")" >> "$GITHUB_OUTPUT"
       - name: Official data saved
