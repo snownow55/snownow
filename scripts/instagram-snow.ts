@@ -65,7 +65,9 @@ function ocr(input: Buffer): ImageReading | null {
     input,timeout:25000,maxBuffer:4096,stdio:["pipe","pipe","pipe"],
     env:{NODE_ENV:process.env.NODE_ENV,PATH:process.env.PATH,LANG:"C.UTF-8",OMP_THREAD_LIMIT:"1",PYTHONDONTWRITEBYTECODE:"1"},
   });
-  return JSON.parse(output.toString());
+  const out=output.toString().trim().split("\n");
+  for(const line of out.slice(0,-1)) if(line.startsWith("OCR_SAFE "))console.log(line);
+  return JSON.parse(out.at(-1)!);
 }
 
 export async function retrieve(site: Site, cfg: Config, request = fetch, now = () => new Date(), scan = ocr) {
@@ -88,6 +90,9 @@ export async function retrieve(site: Site, cfg: Config, request = fetch, now = (
   let downloads = 0;
   for (const post of posts.slice(0,8)) {
     const published = new Date(post.timestamp);
+    if (process.env.MODE==="check" && site==="horotachi" && post.caption && Number.isFinite(+published)){
+      console.log("IG_METRIC",JSON.stringify([published.toISOString(),captionReading(post.caption,japanDate(published))]));
+    }
     if (!/(Z|[+-]\d\d:?\d\d)$/.test(post.timestamp) || !Number.isFinite(+published) ||
         published>now() || japanDate(published)!==day || !/^\d+$/.test(post.id) ||
         !/^https:\/\/www\.instagram\.com\/(?:p|reel)\/[A-Za-z0-9_-]+\/?$/.test(post.permalink)) continue;

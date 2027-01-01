@@ -53,6 +53,9 @@ def scan(data):
             return ""
 
         date_cell = top.crop((696,a+2,1102,b-1))
+        for right in [1102,1115,1125,1134,1145]:
+            for cv in [160,185]:
+                print("OCR_SAFE",right,cv,read(top.crop((696,a+2,right,b-1)),cv)[:31])
         dates = []
         for cutoff in (160,185):
             stamp = read(date_cell, cutoff)
