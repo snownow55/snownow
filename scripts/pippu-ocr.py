@@ -21,24 +21,14 @@ def scan(data):
         return None
     top = image.crop((0, 0, w, round(w*.64))).convert("L").resize((1200, 768))
     # White date ribbon above three fixed columns. Reject ambiguous layouts.
-    print("OCR_SAFE size",w,h)
-    with TemporaryDirectory() as tmp:
-        path = Path(tmp)/"top.png"
-        top.save(path)
-        detected=[]
-        for line in run("tesseract",str(path),"stdout","-l","eng","--psm","11","tsv").splitlines():
-            cols=line.split("\t")
-            if len(cols)==12 and re.search(r"date|slope|report|snow|temp|depth|jan|fri|dec|cm|[0-9]",cols[11],re.I):
-                detected.append([cols[11][:15],*cols[6:10]])
-        print("OCR_SAFE words",detected[:25])
-        print("OCR_SAFE histogram",[(y,sum(top.crop((0,y,1200,y+1)).histogram()[205:])) for y in range(150,650,10)])
     bands = []
     for y in range(220, 500):
-        if sum(top.crop((0,y,1200,y+1)).histogram()[205:]) >= 680:
-            if not bands or y > bands[-1][1]+2:
+        if sum(top.crop((0,y,1200,y+1)).histogram()[205:]) >= 510:
+            if not bands or y > bands[-1][1]+6:
                 bands.append([y,y])
             bands[-1][1] = y
     bands = [(a,b) for a,b in bands if 55 <= b-a <= 105]
+    print("OCR_SAFE bands",bands[:5])
     if len(bands) != 1:
         return None
     a,b = bands[0]
@@ -63,28 +53,31 @@ def scan(data):
                     return value
             return ""
 
-        date_cell = top.crop((696,a+2,1102,b-1))
+        date_cell = top.crop((696,a+2,1145,b-1))
+        for x in [675,715,750]:
+            print("OCR_SAFE date variants",x, read(top.crop((x,a+2,1145,b-1)),160)[:32])
         dates = []
         for cutoff in (160,185):
             stamp = read(date_cell, cutoff)
+            print("OCR_SAFE date",stamp[:32])
             match = re.fullmatch(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\s*([A-Z][a-z]{2})\s+(\d{1,2}),?\s*(20\d\d)",stamp)
             if not match:
-                return None
+                break
             day = datetime.strptime(" ".join(match.groups()[1:]),"%b %d %Y")
             if day.strftime("%a") != match[1]:
                 return None
             dates.append(day.date().isoformat())
-        if dates[0] != dates[1]:
-            return None
+        ok=len(dates)==2 and dates[0]==dates[1]
 
         # Verify the three English headings in order before binding columns.
-        labels = ImageOps.invert(top.crop((70,b+79,1130,b+122)))
+        labels = ImageOps.invert(top.crop((70,b+81,1130,b+125)))
         headings = re.sub("[^a-z]", "", read(labels, 82).lower())
+        print("OCR_SAFE headings",headings[:50])
         if not re.search("temperature.*snowdepth.*newsnow", headings):
-            return None
+            ok=False
 
         def number(left,right,temp=False):
-            cell = top.crop((left,b+125,right,b+257))
+            cell = top.crop((left,b+134,right,b+250))
             answers = []
             for cutoff in (195,215):
                 mask = cell.point(lambda v: 255 if v >= cutoff else 0)
@@ -98,6 +91,7 @@ def scan(data):
                     end+=1
                 digit_area = mask.crop((0,0,end,mask.height))
                 raw = read(ImageOps.invert(digit_area),128,True)
+                print("OCR_SAFE numbers",left,raw)
                 if not re.fullmatch(r"[+-]?\d{1,2}" if temp else r"\d{1,3}",raw):
                     return None
                 # A missed minus must not turn a cold reading into a positive one.
@@ -110,7 +104,7 @@ def scan(data):
         temp = number(64,426,True)
         depth = number(435,777)
         fresh = number(795,1130)
-        if None in (temp,depth,fresh) or not -60 <= temp <= 45 or depth>900 or fresh>300:
+        if not ok or None in (temp,depth,fresh) or not -60 <= temp <= 45 or depth>900 or fresh>300:
             return None
         return dict(day=dates[0],temperature_c=temp,snow_depth_cm=depth,new_snow_cm=fresh)
 
