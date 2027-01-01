@@ -52,21 +52,20 @@ def scan(data):
                     return value
             return ""
 
-        date_cell = top.crop((696,a+2,1102,b-1))
-        for right in [1102,1115,1125,1134,1145]:
-            for cv in [160,185]:
-                print("OCR_SAFE",right,cv,read(top.crop((696,a+2,right,b-1)),cv)[:31])
         dates = []
-        for cutoff in (160,185):
+        # Narrow/wide crops tolerate edge noise. Require two full readings,
+        # a matching weekday and no competing date before checking JST.
+        for right, cutoff in ((1102,160),(1102,185),(1125,160),(1134,160)):
+            date_cell = top.crop((696,a+2,right,b-1))
             stamp = read(date_cell, cutoff)
             match = re.fullmatch(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\s*([A-Z][a-z]{2})\s*(\d{1,2}),?\s*(20\d\d)",stamp)
             if not match:
-                return None
+                continue
             day = datetime.strptime(" ".join(match.groups()[1:]),"%b %d %Y")
             if day.strftime("%a") != match[1]:
                 return None
             dates.append(day.date().isoformat())
-        if dates[0] != dates[1]:
+        if len(dates) < 2 or len(set(dates)) != 1:
             return None
 
         # Verify the three English headings in order before binding columns.
