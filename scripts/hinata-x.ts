@@ -192,6 +192,7 @@ export async function fetchHinataTimeline(
     signal: AbortSignal.timeout(8000),
     headers: { Authorization: "Bearer " + bearer, Accept: "application/json" },
   });
+  console.log("X_HTTP",response.status);
   if (
     !response.ok ||
     !response.headers.get("content-type")?.includes("application/json") ||
@@ -215,8 +216,10 @@ export async function fetchHinataTimeline(
   }
   const checked = now();
   if (japanDate(checked) !== day) return null;
+  const payload=JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  console.log("X_POST_COUNT", Array.isArray(payload.data)?payload.data.length:0);
   return parseHinataTimeline(
-    JSON.parse(Buffer.concat(chunks).toString("utf8")),
+    payload,
     approvedId,
     checked,
   );
