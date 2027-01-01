@@ -28,7 +28,6 @@ def scan(data):
                 bands.append([y,y])
             bands[-1][1] = y
     bands = [(a,b) for a,b in bands if 55 <= b-a <= 105]
-    print("OCR_SAFE bands",bands[:5])
     if len(bands) != 1:
         return None
     a,b = bands[0]
@@ -53,28 +52,25 @@ def scan(data):
                     return value
             return ""
 
-        date_cell = top.crop((696,a+2,1145,b-1))
-        for x in [675,715,750]:
-            print("OCR_SAFE date variants",x, read(top.crop((x,a+2,1145,b-1)),160)[:32])
+        date_cell = top.crop((696,a+2,1102,b-1))
         dates = []
         for cutoff in (160,185):
             stamp = read(date_cell, cutoff)
-            print("OCR_SAFE date",stamp[:32])
-            match = re.fullmatch(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\s*([A-Z][a-z]{2})\s+(\d{1,2}),?\s*(20\d\d)",stamp)
+            match = re.fullmatch(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\s*([A-Z][a-z]{2})\s*(\d{1,2}),?\s*(20\d\d)",stamp)
             if not match:
-                break
+                return None
             day = datetime.strptime(" ".join(match.groups()[1:]),"%b %d %Y")
             if day.strftime("%a") != match[1]:
                 return None
             dates.append(day.date().isoformat())
-        ok=len(dates)==2 and dates[0]==dates[1]
+        if dates[0] != dates[1]:
+            return None
 
         # Verify the three English headings in order before binding columns.
         labels = ImageOps.invert(top.crop((70,b+81,1130,b+125)))
         headings = re.sub("[^a-z]", "", read(labels, 82).lower())
-        print("OCR_SAFE headings",headings[:50])
         if not re.search("temperature.*snowdepth.*newsnow", headings):
-            ok=False
+            return None
 
         def number(left,right,temp=False):
             cell = top.crop((left,b+134,right,b+250))
@@ -91,7 +87,6 @@ def scan(data):
                     end+=1
                 digit_area = mask.crop((0,0,end,mask.height))
                 raw = read(ImageOps.invert(digit_area),128,True)
-                print("OCR_SAFE numbers",left,raw)
                 if not re.fullmatch(r"[+-]?\d{1,2}" if temp else r"\d{1,3}",raw):
                     return None
                 # A missed minus must not turn a cold reading into a positive one.
@@ -104,7 +99,7 @@ def scan(data):
         temp = number(64,426,True)
         depth = number(435,777)
         fresh = number(795,1130)
-        if not ok or None in (temp,depth,fresh) or not -60 <= temp <= 45 or depth>900 or fresh>300:
+        if None in (temp,depth,fresh) or not -60 <= temp <= 45 or depth>900 or fresh>300:
             return None
         return dict(day=dates[0],temperature_c=temp,snow_depth_cm=depth,new_snow_cm=fresh)
 
