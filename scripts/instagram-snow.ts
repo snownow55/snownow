@@ -63,7 +63,7 @@ async function bounded(response: Response, max: number) {
 function ocr(input: Buffer): ImageReading | null {
   const output = execFileSync("python3",[fileURLToPath(new URL("./pippu-ocr.py",import.meta.url))],{
     input,timeout:25000,maxBuffer:4096,stdio:["pipe","pipe","pipe"],
-    env:{PATH:process.env.PATH,LANG:"C.UTF-8",OMP_THREAD_LIMIT:"1",PYTHONDONTWRITEBYTECODE:"1"},
+    env:{NODE_ENV:process.env.NODE_ENV,PATH:process.env.PATH,LANG:"C.UTF-8",OMP_THREAD_LIMIT:"1",PYTHONDONTWRITEBYTECODE:"1"},
   });
   return JSON.parse(output.toString());
 }
