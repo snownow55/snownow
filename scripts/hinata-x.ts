@@ -192,6 +192,7 @@ export async function fetchHinataTimeline(
     signal: AbortSignal.timeout(8000),
     headers: { Authorization: "Bearer " + bearer, Accept: "application/json" },
   });
+  console.log("X_HTTP",response.status);
   if (
     !response.ok ||
     !response.headers.get("content-type")?.includes("application/json") ||
@@ -215,8 +216,19 @@ export async function fetchHinataTimeline(
   }
   const checked = now();
   if (japanDate(checked) !== day) return null;
+  const payload=JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  console.log("X_POST_COUNT", Array.isArray(payload.data)?payload.data.length:0);
+  if(process.env.SLOT==="2027-01-01/hinata/diagnose"){
+    for(const p of payload.data??[]){
+      if(p.author_id!==approvedId || p.withheld)continue;
+      const text=String(p.text).normalize("NFKC").replace(/https?:\S+/g,"");
+      console.log("X_BULLETIN",JSON.stringify({id:String(p.id).match(/^\d+$/)?.[0],time:p.created_at,ref:!!p.referenced_tweets?.length,
+        flags:text.match(/明日|昨日の|予報|予想|昨年|本日|今日/g),
+        lines:text.split("\n").filter(l=>/\d|気温|積雪|雪質|降雪|新雪/.test(l)).map(l=>l.replace(/[a-zA-Z]{4,}|\d{6,}/g,"_").slice(0,80)).slice(0,12)}));
+    }
+  }
   return parseHinataTimeline(
-    JSON.parse(Buffer.concat(chunks).toString("utf8")),
+    payload,
     approvedId,
     checked,
   );
