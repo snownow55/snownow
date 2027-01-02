@@ -666,10 +666,19 @@ const adapters = new Map<string, Adapter>([
     parse(body, fetched) {
       const missing = { status: "missing", observation_date: japanDate(fetched) };
       if (typeof body !== "string") return missing;
-      const blocks = lines(body).join(" ").matchAll(/現在のスキー場 積雪 (\d{1,3})\s*cm ゲレンデ状況/g);
-      const readings = [...blocks];
-      // No date accompanies this figure. Only the same-day comparison may promote it.
-      return readings.length === 1 ? { ...missing, sample: Number(readings[0][1]) } : missing;
+      // Scope date checks to the snow panel, excluding the season and lift calendar.
+      const blocks = [...body.matchAll(/<dl class="data-gelande status">([\s\S]*?)<dd class="dd__gelande">/g)];
+      if (blocks.length !== 1) return missing;
+      const panel = lines(blocks[0][1]).join(" ");
+      const today = missing.observation_date;
+      const cleaned = panel.replace(/(?:(\d{4})\s*[年./-]\s*)?(\d{1,2})\s*[月./-]\s*(\d{1,2})日?/g,
+        (_, year, month, day) => dateOn([year || today.slice(0,4),month,day].join("-")) === today ? " " : "stale");
+      const depth = cleaned.replace(/現在のスキー場/, "現在のスキー場 ")
+        .replace(/更新|時点|現在(?!のスキー場)|\d{1,2}:\d{2}|[()]/g, " ").replace(/\s+/g," ").trim()
+        .match(/^現在のスキー場 積雪 (\d{1,3})\s*cm$/);
+      if (!depth) return missing;
+      return { status: "success", observation_date: today, snow_depth: measure(depth[1], "cm"),
+        location_name: "観測地点不明（上記はHP確認日・観測／発表日時不明） / Check date only" };
     },
   }],
   ["bibai-html", { resortName: "美唄国設スキー場", url: "https://bibaiski.jp/todays-information/", format: "html", parse: winterPanel("bibai") }],
