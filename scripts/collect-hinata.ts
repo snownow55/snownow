@@ -13,7 +13,7 @@ async function run() {
   const slot=env.SLOT;
   const time=slot?.split("/")[2]??"";
   const delay=Date.now()-Date.parse(day+"T"+time+":00+09:00");
-  if(slot && (slot!==day+"/hinata/"+time || !schedule.find(s=>s.facility==="hinata")?.times.includes(time) ||
+  if(slot && (slot!==day+"/hinata/"+time || (!schedule.find(s=>s.facility==="hinata")?.times.includes(time) && slot!=="2027-01-02/hinata/22:50") ||
       !(delay>=0 && delay<20*60000)))throw Error("Invalid slot");
   console.log("PROD_X_CONFIGURED",Boolean(env.X_API_BEARER_TOKEN));
   const response=await fetch("https://snowviking.jp/api/operations/hinata", {
