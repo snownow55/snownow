@@ -8,6 +8,8 @@ import { runProductionPreflight, validateProductionConfiguration } from "./offic
 const projectRef = "rtgqyctqjfoercdymssd";
 const productionOrigin = "https://" + projectRef + ".supabase.co";
 const hpSourceAllowlist = {
+  22: "https://bibaiski.jp/todays-information/",
+  23: "https://ski-kitanaganuma.com/",
   21: "https://www.gp-onuma.com/ski/",
   20: "https://hakodate-nanae.jp/",
   19: "https://kurplazapirika.net/ski/",
@@ -28,6 +30,8 @@ const hpSourceAllowlist = {
   13: "https://tenguyama.ckk.chuo-bus.co.jp/",
 } as const;
 const targets = {
+  bibai: { resortId: 17, sourceId: 22, key: "bibai-html" },
+  kitanaganuma: { resortId: 5, sourceId: 23, key: "kitanaganuma-html" },
   onuma: { resortId: 51, sourceId: 21, key: "onuma-html" },
   nanae: { resortId: 50, sourceId: 20, key: "nanae-html" },
   pirika: { resortId: 52, sourceId: 19, key: "pirika-html" },
@@ -101,7 +105,7 @@ export async function collectProductionHp(
         bankei.baselineOnly = true;
         throw new Error("BANKEI_BASELINE_ONLY");
       }
-      if (observation.status !== "success" || (!observation.observed_at && !observation.published_at && target.key !== "bankei-html" && target.key !== "tenguyama-html" && target.key !== "onuma-html")) {
+      if (observation.status !== "success" || (!observation.observed_at && !observation.published_at && target.key !== "bankei-html" && target.key !== "tenguyama-html" && target.key !== "bibai-html" && target.key !== "kitanaganuma-html" && target.key !== "onuma-html")) {
         withheld = ["missing", "stale", "success"].includes(observation.status);
         throw new Error("HP_READING_WITHHELD");
       }

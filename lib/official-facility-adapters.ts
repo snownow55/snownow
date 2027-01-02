@@ -681,6 +681,30 @@ const adapters = new Map<string, Adapter>([
         location_name: "観測地点不明（上記はHP確認日・観測／発表日時不明） / Check date only" };
     },
   }],
+  ["kitanaganuma-html", {
+    resortName: "北長沼スキー場", url: "https://ski-kitanaganuma.com/", format: "html",
+    parse(body, fetched) {
+      const missing = { status: "missing", observation_date: japanDate(fetched) };
+      if (typeof body !== "string") return missing;
+      const clean = body.replace(/<!--[\s\S]*?-->|<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
+      const panels = [...clean.matchAll(/<time datetime="(\d{4}-\d\d-\d\d)">[^<]*<\/time>けさのゲレンデ<\/h2>(?:(?!<\/section>)[\s\S])*?<dl class="stats">([\s\S]*?)<\/dl>/g)];
+      if (panels.length !== 1 || panels[0][1] !== missing.observation_date) return missing;
+      const fields = [...panels[0][2].normalize("NFKC").matchAll(/<span>(積雪|気温|雪質|新雪量?)<\/span>\s*<b\b[^>]*>([^<]*)<\/b>/g)];
+      const field = (key: RegExp) => {
+        const matches = fields.filter(m => key.test(m[1]));
+        return matches.length === 1 ? matches[0][2].trim() : "";
+      };
+      const depth = (s: string) => /^\d+\s*cm$/i.test(s) ? measure(s,"cm") : null;
+      const temperature = field(/^気温$/);
+      const quality = field(/^雪質$/);
+      return {
+        status: "success", observation_date: missing.observation_date,
+        snow_depth: depth(field(/^積雪$/)), new_snow: depth(field(/^新雪量?$/)),
+        temperature: /°C$/i.test(temperature) ? measure(temperature,"C") : null,
+        snow_quality: /^(圧雪|粉雪|湿雪|湿り雪|新雪|乾雪|硬雪|パウダー(?:スノー)?|ザラメ雪?|アイスバーン)$/.test(quality) ? quality : null,
+      };
+    },
+  }],
   ["bibai-html", { resortName: "美唄国設スキー場", url: "https://bibaiski.jp/todays-information/", format: "html", parse: winterPanel("bibai") }],
   ["tenguyama-html", { resortName: "小樽天狗山スキー場", url: "https://tenguyama.ckk.chuo-bus.co.jp/", format: "html", parse: tenguyama }],
   ["orofure-html", { resortName: "オロフレスキー場", url: "https://orofure.web.fc2.com/gelande.html", format: "html", parse: datedPanel("orofure") }],

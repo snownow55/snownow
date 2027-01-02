@@ -35,6 +35,8 @@ schedule.push({facility:"hinata", workflow:"collect-hinata.yml", refresh:[], tim
 
 // Shadow only until each source is verified and explicitly added to LIVE_FACILITIES_ADDITIONAL.
 schedule.push(
+  {facility:"bibai", workflow:hpWorkflow, refresh:[], times:["07:37","08:07","08:37","09:07"]},
+  {facility:"kitanaganuma", workflow:hpWorkflow, refresh:[], times:["07:39","08:13","08:43","09:17"]},
   {facility:"ig-pippu", workflow:"collect-instagram.yml", refresh:[], times:["07:54","08:24","09:14"]},
   {facility:"ig-horotachi", workflow:"collect-instagram.yml", refresh:[], times:["08:26","09:16","10:16"]},
 );

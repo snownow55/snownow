@@ -421,3 +421,14 @@ test("Onuma accepts unchanged current depth without inventing an observation tim
   for (const body of [html("41","2026年1月2日"),html("41","1/1更新"),html("41","前日"),html("―"),html("41")+html("35")])
     assert.equal((await get(body))?.status,"missing");
 });
+
+test("Kita Naganuma reads only the dated morning panel and keeps absent snowfall null", async () => {
+  const sample = '<time datetime="2026-11-21">11月21日</time>けさのゲレンデ</h2><dl class="stats">' +
+    '<span>積雪</span><b>55cm</b><span>雪質</span><b class="txt">圧雪</b><span>気温</span><b>−7℃</b></dl>';
+  const get = async (body:string) => (await ingest("kitanaganuma-html",body)).row;
+  const row = await get(sample);
+  assert.deepEqual([row?.temperature_c,row?.snow_depth_cm,row?.new_snow_cm,row?.official_snow_quality,row?.observed_at,row?.published_at],
+    [-7,55,null,"圧雪",null,null]);
+  for(const other of [sample.replace("11-21","11-20"),sample+sample,"<!--"+sample+"-->"])
+    assert.equal((await get(other))?.status,"missing");
+});
