@@ -65,7 +65,7 @@ export function parseHinataTimeline(
       .map((s) => s.trim().replace(/^[■●◆・]\s*/, ""));
     // Dated weather line, e.g. month/day, weekday, weather, signed temperature, depth.
     for (const row of [...rows]) {
-      const weather = /^\d{1,2}\/\d{1,2}(?:\([月火水木金土日]\))?\s+[^\d+\-\s]+\s+([+\-]?\d{1,2}(?:\.\d+)?\s*°C)\s+(積雪(?:量|深)?\s*[:=]?\s*\d+(?:\.\d+)?\s*cm)$/i.exec(row);
+      const weather = /^\d{1,2}\/\d{1,2}(?:\([月火水木金土日]\)\s*|\s+)[^\d+\-\s]+\s+([+\-]?\d{1,2}(?:\.\d+)?\s*°C)\s+(積雪(?:量|深)?\s*[:=]?\s*\d+(?:\.\d+)?\s*cm)$/i.exec(row);
       if (weather) rows.push("気温 " + weather[1], weather[2]);
     }
     if (!rows.some((r) => heading.test(r) || /^24時間降雪/.test(r))) continue;

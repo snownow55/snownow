@@ -185,3 +185,8 @@ test("Hinata dated inline weather and explicit 24h zero", () => {
   const row = parse("12/18(金) 曇 ＋1℃ 積雪25cm\n24時間降雪0cm")!;
   assert.deepEqual([row.temperature_c,row.snow_depth_cm,row.new_snow_cm,row.snowfall_period,row.observed_at,row.official_snow_quality],[1,25,0,"24時間",null,null]);
 });
+
+test("Hinata weather joined to weekday does not turn 48-hour snowfall into fresh snow", () => {
+  const row = parse("12/18(金)雪 −6℃ 積雪120cm\n48時間降雪40cm");
+  assert.deepEqual([row?.temperature_c,row?.snow_depth_cm,row?.new_snow_cm,row?.snowfall_period],[-6,120,null,null]);
+});
