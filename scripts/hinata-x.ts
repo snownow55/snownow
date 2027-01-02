@@ -60,13 +60,18 @@ export function parseHinataTimeline(
     )
       continue;
     const text = post.text.normalize("NFKC").replace(/[−‐]/g, "-");
-    const rows = text
+    const rows = text.trim()
       .split(/[\n、,]/)
       .map((s) => s.trim().replace(/^[■●◆・]\s*/, ""));
     // Dated weather line, e.g. month/day, weekday, weather, signed temperature, depth.
+    let datedHeader: string[] | undefined;
     for (const row of [...rows]) {
       const weather = /^\d{1,2}\/\d{1,2}(?:\([月火水木金土日]\)\s*|\s+)[^\d+\-\s]+\s+([+\-]?\d{1,2}(?:\.\d+)?\s*°C)\s+(積雪(?:量|深)?\s*[:=]?\s*\d+(?:\.\d+)?\s*cm)$/i.exec(row);
-      if (weather) rows.push("気温 " + weather[1], weather[2]);
+      if (weather) {
+        const readings = ["気温 " + weather[1], weather[2]];
+        if (row === rows[0] && !/予想|予報/.test(row)) datedHeader = readings;
+        rows.push(...readings);
+      }
     }
     if (!rows.some((r) => heading.test(r) || /^24時間降雪/.test(r))) continue;
     const dates = [
@@ -85,9 +90,16 @@ export function parseHinataTimeline(
           day,
       ) ||
       (!dates.length && !/(?:^|\n)\s*(?:本日|今日)/.test(text)) ||
-      /明日|昨日の|予報|予想|昨年|\d{4}[-.]\d{1,2}[-.]\d{1,2}/.test(text)
+      /明日|昨日の|予報|昨年|\d{4}[-.]\d{1,2}[-.]\d{1,2}/.test(text)
     )
       continue;
+    // A self-contained dated header can precede a separate outlook.
+    // Never import values or timestamps from the forecast or a correction.
+    if (text.includes("予想")) {
+      if (!datedHeader || /訂正|修正|取消|撤回|見込|予報/.test(text)) continue;
+      bulletins.push({ rows: datedHeader, published, post, text: rows[0] });
+      continue;
+    }
     bulletins.push({ rows, published, post, text });
   }
   const latest = bulletins.sort(

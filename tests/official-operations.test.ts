@@ -190,3 +190,11 @@ test("Hinata weather joined to weekday does not turn 48-hour snowfall into fresh
   const row = parse("12/18(金)雪 −6℃ 積雪120cm\n48時間降雪40cm");
   assert.deepEqual([row?.temperature_c,row?.snow_depth_cm,row?.new_snow_cm,row?.snowfall_period],[-6,120,null,null]);
 });
+
+test("Hinata only reads a standalone dated header above an outlook", () => {
+  const h = "12/18(金)雪 −6°C 積雪120cm";
+  const row = parse(h+"\n48時間降雪40cm\n午後は混雑予想\n新雪20cm");
+  assert.deepEqual([row?.temperature_c,row?.snow_depth_cm,row?.new_snow_cm],[-6,120,null]);
+  for (const t of ["予想\n"+h,h+"\n訂正\n予想",h.replace("雪 ","雪予想 "),"本日予想\n気温 -6℃"])
+    assert.equal(parse(t),null);
+});
