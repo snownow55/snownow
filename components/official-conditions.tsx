@@ -10,7 +10,8 @@ export function OfficialConditions({ condition, now, loading }: { condition?: Of
   const current = !!condition && !!now && isCurrentOfficial(condition, now);
   const status = loading && !condition ? "読み込み中…" : condition && !now ? "未取得" : officialStatusLabel(condition, now ?? new Date());
   const last24Hours = current && condition.snowfall_period === "24時間";
-  const bankeiCheck = current && condition.source_url === "https://www.bankei.co.jp/" &&
+  const checkOnlySource = condition?.source_url === "https://www.bankei.co.jp/" || condition?.source_url === "https://www.gp-onuma.com/ski/";
+  const checkOnly = current && checkOnlySource &&
     !condition.observed_at && !condition.published_at && condition.location_name?.includes("HP確認日");
   const tengu = current && condition.source_url === "https://tenguyama.ckk.chuo-bus.co.jp/";
   const moiwa = current && condition.source_url === "https://sapporo-moiwa.jp/skiareainformation/";
@@ -44,10 +45,10 @@ export function OfficialConditions({ condition, now, loading }: { condition?: Of
       {t("観測日時・公式発表日時：不明")} · {t("気温の出典：")}
       <a href="https://openweathermap.org/" target="_blank" rel="noopener noreferrer" className="underline">OpenWeather</a>
     </p>}
-    {bankeiCheck && <p className="mt-2 text-[10px] text-slate-500">
+    {checkOnly && <p className="mt-2 text-[10px] text-slate-500">
       {t("観測日時・公式発表日時：不明")}
     </p>}
-    {current && !bankeiCheck && !tengu && !moiwa && <p className="mt-2 text-[10px] text-slate-500">{t("観測日：")}{condition.observation_date} · {condition.location_name && t(condition.location_name)}</p>}
+    {current && !checkOnly && !tengu && !moiwa && <p className="mt-2 text-[10px] text-slate-500">{t("観測日：")}{condition.observation_date} · {condition.location_name && t(condition.location_name)}</p>}
     {current && condition.new_snow_cm !== null && condition.snowfall_period && !last24Hours && <p className="mt-1 text-[10px] text-slate-500">
       {t("新雪の観測期間：")}{t(condition.snowfall_period)}
     </p>}
@@ -64,7 +65,7 @@ export function OfficialConditions({ condition, now, loading }: { condition?: Of
       {t(moiwa ? "公式更新時刻：" : hinata ? "X投稿時刻：" : "公式発表時刻：")}{showTime(condition.published_at)}
     </p>}
     {current && condition.fetched_at && <p className="mt-1 text-[10px] text-slate-500">
-      {t(tengu || condition.source_url === "https://www.bankei.co.jp/" ? "公式HP確認時刻：" : "取得時刻：")}{showTime(condition.fetched_at)}
+      {t(tengu || checkOnlySource ? "公式HP確認時刻：" : "取得時刻：")}{showTime(condition.fetched_at)}
     </p>}
     {condition && <a href={condition.source_url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-11 items-center text-xs text-brand underline">{t("公式情報を見る")}</a>}
   </div>;

@@ -406,3 +406,26 @@ test("dated winter panels never reuse yesterday, tomorrow or missing measurement
   assert.notEqual((await ingest("haginoyama-html",cases[0][1].replace("2027.","2026."),{},today)).row?.status,"success");
   assert.notEqual((await ingest("nanae-html",cases[2][1],{},()=>new Date("2027-01-01T02:39Z"))).row?.status,"success");
 });
+
+test("Onuma requires a changed reading on the same JST date and never invents a publication time", async () => {
+  const { compareOnuma } = await import("../scripts/official-hp-supplements.ts");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const dir = await mkdtemp(tmpdir()+"/onuma-");
+  try {
+    const check = (depth: string, when: string) => {
+      const t = new Date(when + "+09:00");
+      const parsed = facilityAdapter("onuma-html")!.parse(
+        "<dt>現在のスキー場</dt><dt>積雪</dt><dd>"+depth+"cm</dd><dt>ゲレンデ状況</dt>", t);
+      return compareOnuma(parsed,t,dir);
+    };
+    for (const depth of ["35","35","―"])
+      assert.equal((await check(depth,"2027-01-01T00:08") as {status:string}).status,"missing");
+    assert.equal((await check("35","2027-01-01T08:00") as {status:string}).status,"missing");
+    assert.equal((await check("41","2027-01-02T08:00") as {status:string}).status,"missing");
+    assert.deepEqual(await check("41","2027-01-01T08:00"),{
+      status:"success",observation_date:"2027-01-01",snow_depth:{value:41,unit:"cm"},
+      location_name:"観測地点不明（上記はHP確認日・観測／発表日時不明） / Check date only"
+    });
+  } finally { await rm(dir,{recursive:true,force:true}); }
+});

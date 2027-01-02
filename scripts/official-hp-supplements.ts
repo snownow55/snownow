@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { readFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,9 +74,29 @@ async function asariReport(url: string, fetched: Date, request: typeof fetch) {
   }
 }
 
+// Only public snow depth and the first fetch time enter the daily Actions cache.
+export async function compareOnuma(parsed: unknown, fetched: Date, directory?: string) {
+  const depth = (parsed as { sample?: number }).sample;
+  if (!directory || depth === undefined || !Number.isInteger(depth) || depth < 0 || depth > 999) return parsed;
+  const path = join(directory, "onuma-depth.json");
+  const day = japanDate(fetched);
+  const cached = await readFile(path, "utf8").catch(() => "");
+  if (!cached) {
+    await writeFile(path, JSON.stringify({ at: fetched.toISOString(), depth }), { flag: "wx" });
+    return parsed;
+  }
+  const first = JSON.parse(cached);
+  const start = new Date(first.at);
+  if (!Number.isFinite(start.getTime()) || start >= fetched || japanDate(start) !== day ||
+      !Number.isInteger(first.depth) || first.depth < 0 || first.depth > 999 || first.depth === depth) return parsed;
+  return { status: "success", observation_date: day, snow_depth: { value: depth, unit: "cm" },
+    location_name: "観測地点不明（上記はHP確認日・観測／発表日時不明） / Check date only" };
+}
+
 export function productionReportResolver(client: Pick<SupabaseClient, "rpc">, request: typeof fetch = fetch): OfficialReportResolver {
   return async (source, body, parsed, fetched) => {
     if (typeof body !== "string") return parsed;
+    if (source.adapter_key === "onuma-html") return compareOnuma(parsed, fetched, process.env.RUNNER_TEMP);
     if (source.adapter_key === "pirika-html") {
       const url = (parsed as { report?: string }).report;
       if (!url || !/^https:\/\/kurplazapirika\.net\/news\/\d+\/$/.test(url)) return parsed;

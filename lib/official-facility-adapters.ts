@@ -661,6 +661,17 @@ const adapters = new Map<string, Adapter>([
   ["haginoyama-html", { resortName: "萩の山スキー場", url: "https://haginoyama.com/", format: "html", parse: winterPanel("haginoyama") }],
   ["pirika-html", { resortName: "今金町ピリカスキー場", url: "https://kurplazapirika.net/ski/", format: "html", parse: winterPanel("pirika") }],
   ["nanae-html", { resortName: "函館七飯スノーパーク", url: "https://hakodate-nanae.jp/", format: "html", parse: winterPanel("nanae") }],
+  ["onuma-html", {
+    resortName: "グリーンピア大沼スキー場", url: "https://www.gp-onuma.com/ski/", format: "html",
+    parse(body, fetched) {
+      const missing = { status: "missing", observation_date: japanDate(fetched) };
+      if (typeof body !== "string") return missing;
+      const blocks = lines(body).join(" ").matchAll(/現在のスキー場 積雪 (\d{1,3})\s*cm ゲレンデ状況/g);
+      const readings = [...blocks];
+      // No date accompanies this figure. Only the same-day comparison may promote it.
+      return readings.length === 1 ? { ...missing, sample: Number(readings[0][1]) } : missing;
+    },
+  }],
   ["bibai-html", { resortName: "美唄国設スキー場", url: "https://bibaiski.jp/todays-information/", format: "html", parse: winterPanel("bibai") }],
   ["tenguyama-html", { resortName: "小樽天狗山スキー場", url: "https://tenguyama.ckk.chuo-bus.co.jp/", format: "html", parse: tenguyama }],
   ["orofure-html", { resortName: "オロフレスキー場", url: "https://orofure.web.fc2.com/gelande.html", format: "html", parse: datedPanel("orofure") }],
